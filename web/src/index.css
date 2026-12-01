@@ -3,6 +3,8 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 
+/* Light mode only: scoping dark: to a .dark class (which is never set) keeps
+   component styles from reacting to the OS dark-mode preference. */
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -49,75 +51,40 @@
 }
 
 :root {
-    /* Light: warm off-white, warm ink primary, violet accent. Same theme as
-       the reference mock; swap for the brand pack's colors when it arrives. */
-    --background: #f8f8f5;
-    --foreground: #1c1917;
+    /* Brand: warm off-white, near-black ink, lime accent. Light mode only.
+       Lime is for fills and borders only — never lime text on white. */
+    --background: #f7f8f2;
+    --foreground: #121512;
     --card: #ffffff;
-    --card-foreground: #1c1917;
+    --card-foreground: #121512;
     --popover: #ffffff;
-    --popover-foreground: #1c1917;
-    --primary: #1c1917;
-    --primary-foreground: #f8f8f5;
+    --popover-foreground: #121512;
+    --primary: #121512;
+    --primary-foreground: #f7f8f2;
     --secondary: #efeee9;
-    --secondary-foreground: #1c1917;
+    --secondary-foreground: #121512;
     --muted: #efeee9;
     --muted-foreground: #6f6b66;
-    --accent: #f0ecfa;
-    --accent-foreground: #1c1917;
+    --accent: #c8f04a;
+    --accent-foreground: #121512;
     --destructive: oklch(0.577 0.245 27.325);
     --border: #e9e7e1;
     --input: #e9e7e1;
-    --ring: #8b5cf6;
-    --chart-1: #8b5cf6;
+    --ring: #121512;
+    --chart-1: #c8f04a;
     --chart-2: #6f6b66;
     --chart-3: #3f9b52;
-    --chart-4: #1c1917;
+    --chart-4: #121512;
     --chart-5: #e9e7e1;
     --radius: 1rem;
     --sidebar: #ffffff;
-    --sidebar-foreground: #1c1917;
-    --sidebar-primary: #1c1917;
-    --sidebar-primary-foreground: #f8f8f5;
-    --sidebar-accent: #efeee9;
-    --sidebar-accent-foreground: #1c1917;
+    --sidebar-foreground: #121512;
+    --sidebar-primary: #121512;
+    --sidebar-primary-foreground: #f7f8f2;
+    --sidebar-accent: #c8f04a;
+    --sidebar-accent-foreground: #121512;
     --sidebar-border: #e9e7e1;
-    --sidebar-ring: #8b5cf6;
-}
-
-.dark {
-    /* Dark: warm near-black, violet primary. */
-    --background: #121110;
-    --foreground: #f5f4f1;
-    --card: #1b1a18;
-    --card-foreground: #f5f4f1;
-    --popover: #1b1a18;
-    --popover-foreground: #f5f4f1;
-    --primary: #a78bfa;
-    --primary-foreground: #17122a;
-    --secondary: #262421;
-    --secondary-foreground: #f5f4f1;
-    --muted: #262421;
-    --muted-foreground: #a3a09a;
-    --accent: #2b2738;
-    --accent-foreground: #f5f4f1;
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: #2d2b27;
-    --input: #2d2b27;
-    --ring: #a78bfa;
-    --chart-1: #a78bfa;
-    --chart-2: #a3a09a;
-    --chart-3: #3f9b52;
-    --chart-4: #f5f4f1;
-    --chart-5: #2d2b27;
-    --sidebar: #1b1a18;
-    --sidebar-foreground: #f5f4f1;
-    --sidebar-primary: #a78bfa;
-    --sidebar-primary-foreground: #17122a;
-    --sidebar-accent: #2b2738;
-    --sidebar-accent-foreground: #f5f4f1;
-    --sidebar-border: #2d2b27;
-    --sidebar-ring: #a78bfa;
+    --sidebar-ring: #121512;
 }
 
 @layer base {

@@ -1,19 +1,55 @@
-import { Route, Routes } from "react-router";
+import { Navigate, Route, Routes } from "react-router";
 
-function Placeholder() {
-  return (
-    <main className="flex min-h-screen items-center justify-center bg-background">
-      <h1 className="text-4xl font-semibold tracking-tight text-foreground">
-        SharedLook
-      </h1>
-    </main>
-  );
-}
+import AppShell from "@/components/layout/AppShell";
+import Jobs from "@/pages/Jobs";
+import JobNew from "@/pages/JobNew";
+import Login from "@/pages/Login";
+import Me from "@/pages/Me";
+import OnboardingCompany from "@/pages/OnboardingCompany";
+import SignUp from "@/pages/SignUp";
+import Team from "@/pages/Team";
+import { Guard } from "@/routes/guards";
 
 export default function App() {
   return (
     <Routes>
-      <Route path="*" element={<Placeholder />} />
+      <Route
+        path="/signup"
+        element={
+          <Guard area="public">
+            <SignUp />
+          </Guard>
+        }
+      />
+      <Route
+        path="/login"
+        element={
+          <Guard area="public">
+            <Login />
+          </Guard>
+        }
+      />
+      <Route
+        path="/onboarding/company"
+        element={
+          <Guard area="onboarding">
+            <OnboardingCompany />
+          </Guard>
+        }
+      />
+      <Route
+        element={
+          <Guard area="app">
+            <AppShell />
+          </Guard>
+        }
+      >
+        <Route path="/jobs" element={<Jobs />} />
+        <Route path="/jobs/new" element={<JobNew />} />
+        <Route path="/team" element={<Team />} />
+        <Route path="/me" element={<Me />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/jobs" replace />} />
     </Routes>
   );
 }

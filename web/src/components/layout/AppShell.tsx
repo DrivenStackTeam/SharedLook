@@ -1,0 +1,116 @@
+import { Briefcase, LogOut, UserRound, Users } from "lucide-react";
+import { NavLink, Outlet } from "react-router";
+
+import { Button } from "@/components/ui/button";
+import { useAuth } from "@/hooks/use-auth";
+import { APP_NAME } from "@/lib/config";
+import { cn } from "@/lib/utils";
+
+const NAV_ITEMS = [
+  { to: "/jobs", label: "Jobs", icon: Briefcase },
+  { to: "/team", label: "Team", icon: Users },
+];
+
+const PHONE_TABS = [...NAV_ITEMS, { to: "/me", label: "Me", icon: UserRound }];
+
+function initialsOf(name: string): string {
+  const initials = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word.charAt(0).toUpperCase())
+    .join("");
+  return initials === "" ? "?" : initials;
+}
+
+// Desktop navigation, hidden on phones.
+function Sidebar() {
+  const { membership, signOut } = useAuth();
+  const orgName = membership?.organizationName ?? "";
+
+  return (
+    <aside className="hidden w-60 shrink-0 flex-col border-r bg-card md:flex">
+      <div className="flex items-center gap-2.5 border-b px-4 py-4">
+        <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary font-bold text-primary-foreground">
+          {initialsOf(orgName)}
+        </div>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-bold text-foreground">{orgName}</p>
+          <p className="text-xs text-muted-foreground">{APP_NAME}</p>
+        </div>
+      </div>
+      <nav className="flex-1 overflow-y-auto px-2.5 py-3">
+        {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
+            className={({ isActive }) =>
+              cn(
+                "flex min-h-11 items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium",
+                isActive
+                  ? "bg-accent text-accent-foreground"
+                  : "text-muted-foreground hover:bg-secondary",
+              )
+            }
+          >
+            <Icon className="size-4" />
+            {label}
+          </NavLink>
+        ))}
+      </nav>
+      <div className="border-t px-2.5 py-3">
+        <p className="truncate px-2.5 text-sm font-semibold text-foreground">
+          {membership?.fullName ?? ""}
+        </p>
+        <p className="px-2.5 text-xs text-muted-foreground capitalize">
+          {membership?.role ?? ""}
+        </p>
+        <Button
+          variant="ghost"
+          onClick={() => void signOut()}
+          className="mt-2 min-h-11 w-full justify-start gap-2.5 rounded-xl px-2.5 text-muted-foreground"
+        >
+          <LogOut className="size-4" />
+          Sign out
+        </Button>
+      </div>
+    </aside>
+  );
+}
+
+// Phone navigation, hidden at desktop width.
+function BottomNav() {
+  return (
+    <nav className="grid shrink-0 grid-cols-3 border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden">
+      {PHONE_TABS.map(({ to, label, icon: Icon }) => (
+        <NavLink
+          key={to}
+          to={to}
+          className={({ isActive }) =>
+            cn(
+              "flex min-h-14 flex-col items-center justify-center gap-0.5",
+              isActive ? "text-foreground" : "text-muted-foreground",
+            )
+          }
+        >
+          <Icon className="size-6" />
+          <span className="text-[11px] font-medium">{label}</span>
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+export default function AppShell() {
+  return (
+    <div className="flex h-dvh bg-background">
+      <Sidebar />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <main className="min-h-0 flex-1 overflow-y-auto p-4 md:p-8">
+          <Outlet />
+        </main>
+        <BottomNav />
+      </div>
+    </div>
+  );
+}

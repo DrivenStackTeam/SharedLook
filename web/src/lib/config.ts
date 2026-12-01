@@ -34,3 +34,6 @@ function readConfig(): WebConfig {
 }
 
 export const config = readConfig();
+
+// The product name, used everywhere the UI shows it. Rename here only.
+export const APP_NAME = "SharedLook";

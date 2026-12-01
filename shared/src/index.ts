@@ -8,3 +8,6 @@ export const healthResponseSchema = z.object({
 });
 
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
+
+// Generated from the live schema by `npm run db:types` at the repo root.
+export type * from "./database.types";
