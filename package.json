@@ -1,0 +1,27 @@
+{
+  "name": "sharedlook",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "workspaces": [
+    "web",
+    "api",
+    "shared"
+  ],
+  "scripts": {
+    "dev": "concurrently -n web,api -c cyan,magenta \"npm run dev -w @sharedlook/web\" \"npm run dev -w @sharedlook/api\"",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "db:types": "npx supabase gen types typescript --linked --schema public > shared/src/database.types.ts"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.7",
+    "supabase": "^3.4.0",
+    "typescript": "^6.0.3"
+  }
+}
