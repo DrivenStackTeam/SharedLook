@@ -17,6 +17,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
+    "test:rls": "npm run test:rls -w @sharedlook/api",
     "db:types": "npx supabase gen types typescript --linked --schema public > shared/src/database.types.ts"
   },
   "devDependencies": {
