@@ -14,6 +14,193 @@ export type Database = {
   }
   public: {
     Tables: {
+      activity: {
+        Row: {
+          actor_id: string | null
+          capture_id: string | null
+          created_at: string
+          id: string
+          organization_id: string
+          project_id: string
+          summary: string
+          type: string
+          visibility: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id?: string | null
+          capture_id?: string | null
+          created_at?: string
+          id?: string
+          organization_id: string
+          project_id: string
+          summary: string
+          type: string
+          visibility?: string
+        }
+        Update: {
+          actor_id?: string | null
+          capture_id?: string | null
+          created_at?: string
+          id?: string
+          organization_id?: string
+          project_id?: string
+          summary?: string
+          type?: string
+          visibility?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "activity_capture_id_fkey"
+            columns: ["capture_id"]
+            isOneToOne: false
+            referencedRelation: "captures"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "activity_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "activity_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      capture_media: {
+        Row: {
+          capture_id: string
+          created_at: string
+          duration_seconds: number | null
+          id: string
+          kind: string
+          mime_type: string | null
+          organization_id: string
+          position: number | null
+          size_bytes: number | null
+          storage_path: string
+        }
+        ComputedFields: never
+        Insert: {
+          capture_id: string
+          created_at?: string
+          duration_seconds?: number | null
+          id?: string
+          kind: string
+          mime_type?: string | null
+          organization_id: string
+          position?: number | null
+          size_bytes?: number | null
+          storage_path: string
+        }
+        Update: {
+          capture_id?: string
+          created_at?: string
+          duration_seconds?: number | null
+          id?: string
+          kind?: string
+          mime_type?: string | null
+          organization_id?: string
+          position?: number | null
+          size_bytes?: number | null
+          storage_path?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "capture_media_capture_id_fkey"
+            columns: ["capture_id"]
+            isOneToOne: false
+            referencedRelation: "captures"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "capture_media_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      captures: {
+        Row: {
+          attempts: number
+          audience: string
+          author_id: string | null
+          client_timezone: string | null
+          created_at: string
+          id: string
+          idempotency_key: string
+          last_error: string | null
+          note_text: string | null
+          organization_id: string
+          processing_started_at: string | null
+          project_id: string
+          status: string
+          submitted_at: string | null
+          summary: string | null
+          transcript: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          audience?: string
+          author_id?: string | null
+          client_timezone?: string | null
+          created_at?: string
+          id?: string
+          idempotency_key: string
+          last_error?: string | null
+          note_text?: string | null
+          organization_id: string
+          processing_started_at?: string | null
+          project_id: string
+          status?: string
+          submitted_at?: string | null
+          summary?: string | null
+          transcript?: string | null
+        }
+        Update: {
+          attempts?: number
+          audience?: string
+          author_id?: string | null
+          client_timezone?: string | null
+          created_at?: string
+          id?: string
+          idempotency_key?: string
+          last_error?: string | null
+          note_text?: string | null
+          organization_id?: string
+          processing_started_at?: string | null
+          project_id?: string
+          status?: string
+          submitted_at?: string | null
+          summary?: string | null
+          transcript?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "captures_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "captures_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       memberships: {
         Row: {
           created_at: string
