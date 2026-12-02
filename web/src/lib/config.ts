@@ -6,6 +6,7 @@ export interface WebConfig {
   supabaseUrl: string;
   supabasePublishableKey: string;
   apiUrl: string;
+  voiceEnabled: boolean;
 }
 
 function readConfig(): WebConfig {
@@ -21,6 +22,10 @@ function readConfig(): WebConfig {
     supabaseUrl: read("VITE_SUPABASE_URL"),
     supabasePublishableKey: read("VITE_SUPABASE_PUBLISHABLE_KEY"),
     apiUrl: read("VITE_API_URL"),
+    // Optional: voice recording stays on unless it's turned off explicitly.
+    voiceEnabled:
+      (import.meta.env["VITE_VOICE_ENABLED"] as string | undefined) !==
+      "false",
   };
 
   if (missing.length > 0) {

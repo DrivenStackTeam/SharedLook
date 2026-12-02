@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from "react-router";
 
 import AppShell from "@/components/layout/AppShell";
+import Capture from "@/pages/Capture";
 import JobDetail from "@/pages/JobDetail";
 import Jobs from "@/pages/Jobs";
 import JobNew from "@/pages/JobNew";
@@ -57,6 +58,7 @@ export default function App() {
         <Route path="/jobs" element={<Jobs />} />
         <Route path="/jobs/new" element={<JobNew />} />
         <Route path="/jobs/:id" element={<JobDetail />} />
+        <Route path="/jobs/:id/capture" element={<Capture />} />
         <Route path="/team" element={<Team />} />
         <Route path="/me" element={<Me />} />
       </Route>

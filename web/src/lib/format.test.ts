@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDate, formatPhone, telHref } from "./format";
+import { formatDate, formatDateTime, formatPhone, telHref } from "./format";
 
 describe("formatDate", () => {
   it("shows the calendar day it was given, regardless of timezone", () => {
@@ -10,6 +10,19 @@ describe("formatDate", () => {
 
   it("returns anything that isn't YYYY-MM-DD unchanged", () => {
     expect(formatDate("soon")).toBe("soon");
+  });
+});
+
+describe("formatDateTime", () => {
+  it("shows month, day and clock time", () => {
+    // The exact time depends on the machine's timezone, so assert the shape.
+    expect(formatDateTime("2026-12-02T18:30:00+00:00")).toMatch(
+      /^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} (AM|PM)$/,
+    );
+  });
+
+  it("returns anything unparsable unchanged", () => {
+    expect(formatDateTime("just now")).toBe("just now");
   });
 });
 

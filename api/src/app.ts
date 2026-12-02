@@ -6,6 +6,7 @@ import express, {
   type Response,
 } from "express";
 
+import { capturesRouter } from "./captures";
 import type { AdminClient } from "./supabase";
 import { teammatesRouter } from "./teammates";
 
@@ -26,6 +27,7 @@ export function createApp({
   });
 
   app.use(teammatesRouter(supabase));
+  app.use(capturesRouter(supabase));
 
   // Express's own fallback answers with an HTML error page; the web app
   // expects { error } JSON everywhere. Exactly four parameters make Express

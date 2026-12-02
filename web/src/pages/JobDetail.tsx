@@ -1,5 +1,5 @@
 import { jobTaskSchema } from "@sharedlook/shared";
-import { ArrowLeft, MapPin, Phone, Plus } from "lucide-react";
+import { ArrowLeft, MapPin, Mic, Phone, Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 
@@ -8,9 +8,11 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { useAuth } from "@/hooks/use-auth";
+import { useCaptures, type CaptureListItem } from "@/hooks/use-captures";
 import { addTask, canEditJobs, setTaskDone, useJob } from "@/hooks/use-jobs";
+import { useTeam } from "@/hooks/use-team";
 import { friendlyRpcError } from "@/lib/auth-errors";
-import { formatDate, formatPhone, telHref } from "@/lib/format";
+import { formatDate, formatDateTime, formatPhone, telHref } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const CARD_LABEL_CLASS =
@@ -166,6 +168,18 @@ export default function JobDetail() {
         )}
       </div>
 
+      {/* Every role sends updates — crew most of all. */}
+      <Button
+        asChild
+        size="lg"
+        className="mb-5 h-14 w-full gap-2 rounded-full text-base font-semibold"
+      >
+        <Link to={`/jobs/${job.id}/capture`}>
+          <Mic className="size-5" aria-hidden="true" />
+          New update
+        </Link>
+      </Button>
+
       <section>
         <div className="mb-2 flex items-center justify-between gap-3">
           <h2 className={CARD_LABEL_CLASS}>Tasks</h2>
@@ -236,7 +250,118 @@ export default function JobDetail() {
           </form>
         )}
       </section>
+
+      <section className="mt-6">
+        <h2 className={cn(CARD_LABEL_CLASS, "mb-2")}>Updates</h2>
+        <UpdatesList jobId={job.id} organizationId={job.organizationId} />
+      </section>
     </div>
+  );
+}
+
+// Who sent what, when. RLS picks the rows: crew see their own updates,
+// owner and office see everyone's. The list polls while one is processing.
+function UpdatesList({
+  jobId,
+  organizationId,
+}: {
+  jobId: string;
+  organizationId: string;
+}) {
+  const capturesQuery = useCaptures(jobId);
+  const teamQuery = useTeam(organizationId);
+
+  if (capturesQuery.isPending) {
+    return (
+      <div className="rounded-2xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
+        Loading updates…
+      </div>
+    );
+  }
+
+  if (capturesQuery.isError) {
+    return (
+      <div className="rounded-2xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
+        Couldn't load updates — check your connection.
+      </div>
+    );
+  }
+
+  const captures = capturesQuery.data;
+  if (captures.length === 0) {
+    return (
+      <div className="rounded-2xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
+        No updates yet — tap "New update" to send the first one.
+      </div>
+    );
+  }
+
+  const names = new Map(
+    (teamQuery.data ?? []).map((member) => [
+      member.userId,
+      member.fullName ?? member.email ?? "Teammate",
+    ]),
+  );
+
+  return (
+    <ol className="space-y-3">
+      {captures.map((capture) => (
+        <li
+          key={capture.id}
+          className={cn(
+            "rounded-2xl border bg-card p-4",
+            capture.audience === "internal" && "border-dashed bg-muted/50",
+          )}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-foreground">
+                {capture.authorId === null
+                  ? "Teammate"
+                  : (names.get(capture.authorId) ?? "Teammate")}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {formatDateTime(capture.submittedAt ?? capture.createdAt)}
+                {" · "}
+                {capture.audience === "client" ? "Client update" : "Internal"}
+              </p>
+            </div>
+            <CaptureStatusChip capture={capture} />
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function CaptureStatusChip({ capture }: { capture: CaptureListItem }) {
+  const base =
+    "inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-medium";
+  if (capture.status === "ready") {
+    return (
+      <span
+        className={cn(
+          base,
+          "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-400",
+        )}
+      >
+        Ready
+      </span>
+    );
+  }
+  if (capture.status === "failed") {
+    return (
+      <span className={cn(base, "bg-destructive/10 text-destructive")}>
+        Failed
+      </span>
+    );
+  }
+  // pending and processing both read as "Processing…" — the crew doesn't
+  // care which internal step it's on.
+  return (
+    <span className={cn(base, "bg-secondary text-secondary-foreground")}>
+      Processing…
+    </span>
   );
 }
 

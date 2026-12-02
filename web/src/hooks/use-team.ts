@@ -15,6 +15,8 @@ export function teamListKey(organizationId: string | undefined) {
 
 export interface TeamMember {
   id: string;
+  // The auth user id — what captures.author_id and activity.actor_id carry.
+  userId: string;
   fullName: string | null;
   email: string | null;
   role: string;
@@ -24,12 +26,13 @@ async function fetchTeam(organizationId: string): Promise<TeamMember[]> {
   // The organization filter is explicit, not left to RLS alone.
   const { data, error } = await supabase
     .from("memberships")
-    .select("id, full_name, email, role")
+    .select("id, user_id, full_name, email, role")
     .eq("organization_id", organizationId)
     .order("created_at", { ascending: true });
   if (error) throw error;
   return data.map((row) => ({
     id: row.id,
+    userId: row.user_id,
     fullName: row.full_name,
     email: row.email,
     role: row.role,

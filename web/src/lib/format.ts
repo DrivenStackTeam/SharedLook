@@ -16,6 +16,19 @@ export function formatDate(isoDate: string): string {
   });
 }
 
+// A stored timestamp -> "Dec 2, 6:30 PM" in the viewer's own timezone.
+// Used for update times, which are recent, so the year stays out.
+export function formatDateTime(isoTimestamp: string): string {
+  const date = new Date(isoTimestamp);
+  if (Number.isNaN(date.getTime())) return isoTimestamp;
+  return date.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 // "+15551234567" -> "(555) 123-4567". Phones are stored as E.164; anything
 // else is shown as it was stored.
 export function formatPhone(phone: string): string {
