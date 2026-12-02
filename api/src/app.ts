@@ -1,8 +1,21 @@
-import cors from "cors";
-import express from "express";
 import { healthResponseSchema } from "@sharedlook/shared";
+import cors from "cors";
+import express, {
+  type NextFunction,
+  type Request,
+  type Response,
+} from "express";
 
-export function createApp(webOrigin: string) {
+import type { AdminClient } from "./supabase";
+import { teammatesRouter } from "./teammates";
+
+export function createApp({
+  webOrigin,
+  supabase,
+}: {
+  webOrigin: string;
+  supabase: AdminClient;
+}) {
   const app = express();
 
   app.use(cors({ origin: webOrigin }));
@@ -10,6 +23,27 @@ export function createApp(webOrigin: string) {
 
   app.get("/health", (_req, res) => {
     res.json(healthResponseSchema.parse({ ok: true }));
+  });
+
+  app.use(teammatesRouter(supabase));
+
+  // Express's own fallback answers with an HTML error page; the web app
+  // expects { error } JSON everywhere. Exactly four parameters make Express
+  // treat this as the error handler. Only the message is logged — request
+  // bodies here can carry passwords.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const status =
+      typeof err === "object" &&
+      err !== null &&
+      "status" in err &&
+      typeof err.status === "number" &&
+      err.status >= 400 &&
+      err.status < 600
+        ? err.status
+        : 500;
+    console.error("API error:", err instanceof Error ? err.message : String(err));
+    res.status(status).json({ error: "Something went wrong — please try again." });
   });
 
   return app;

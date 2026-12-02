@@ -9,5 +9,93 @@ export const healthResponseSchema = z.object({
 
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
 
+// ---------------------------------------------------------------------------
+// New job form
+
+// Accepts the common US ways of writing a phone number: 555-123-4567,
+// (555) 123-4567, 555.123.4567, 5551234567, +1 555 123 4567.
+const US_PHONE =
+  /^(?:\+1[ .-]?)?(?:\(\d{3}\)[ .-]?|\d{3}[ .-]?)\d{3}[ .-]?\d{4}$/;
+
+// Today as YYYY-MM-DD in the user's own timezone. Never toISOString() here:
+// that is UTC, which is already tomorrow during a US evening.
+export function todayIsoDate(): string {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${String(now.getFullYear())}-${month}-${day}`;
+}
+
+// A phone number that passed US_PHONE, rewritten as E.164 (+15551234567).
+// Phone numbers are stored in this form only.
+export function normalizeUsPhone(value: string): string {
+  const digits = value.replace(/\D/g, "");
+  const local =
+    digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
+  return `+1${local}`;
+}
+
+export const jobTaskSchema = z
+  .string()
+  .trim()
+  .min(1, "Type a task or remove this line.")
+  .max(120, "Keep each task under 120 characters.");
+
+export const newJobSchema = z.object({
+  name: z.string().trim().min(1, "Job name is required."),
+  address: z.string().trim(),
+  targetDate: z.iso
+    .date("Pick a target date.")
+    .refine(
+      (date) => date >= todayIsoDate(),
+      "Target date can't be in the past.",
+    ),
+  clientName: z.string().trim().min(1, "Client name is required."),
+  clientPhone: z
+    .string()
+    .trim()
+    .regex(US_PHONE, "Enter a US phone number, like (555) 123-4567."),
+  clientEmail: z
+    .string()
+    .trim()
+    .refine(
+      (value) => value === "" || z.email().safeParse(value).success,
+      "That doesn't look like a valid email address.",
+    ),
+  tasks: z.array(jobTaskSchema).max(30, "A job can start with at most 30 tasks."),
+});
+
+export type NewJob = z.infer<typeof newJobSchema>;
+
+// ---------------------------------------------------------------------------
+// Add teammate (POST /teammates)
+
+// Owners are created through company onboarding, never through this endpoint,
+// so "owner" is deliberately not an option here.
+export const newTeammateSchema = z.object({
+  organizationId: z.uuid("Something went wrong — reload and try again."),
+  fullName: z.string().trim().min(1, "Full name is required."),
+  email: z
+    .string()
+    .trim()
+    .min(1, "Email is required.")
+    .refine(
+      (value) => z.email().safeParse(value).success,
+      "That doesn't look like a valid email address.",
+    ),
+  role: z.enum(["office", "crew"], "Pick a role."),
+});
+
+export type NewTeammate = z.infer<typeof newTeammateSchema>;
+
+// The 201 body. The temporary password exists only in this one response:
+// it is never stored or logged on our side.
+export const teammateCreatedSchema = z.object({
+  email: z.string(),
+  temporaryPassword: z.string(),
+});
+
+export type TeammateCreated = z.infer<typeof teammateCreatedSchema>;
+
 // Generated from the live schema by `npm run db:types` at the repo root.
 export type * from "./database.types";

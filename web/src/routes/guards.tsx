@@ -14,12 +14,16 @@ function LoadingScreen() {
 }
 
 export function Guard({ area, children }: { area: Area; children: ReactNode }) {
-  const { user, membership, isLoading } = useAuth();
+  const { user, mustChangePassword, membership, isLoading } = useAuth();
 
   if (isLoading) return <LoadingScreen />;
 
   const to = resolveRedirect(
-    { signedIn: user !== null, hasMembership: membership !== null },
+    {
+      signedIn: user !== null,
+      mustChangePassword,
+      hasMembership: membership !== null,
+    },
     area,
   );
   if (to !== null) return <Navigate to={to} replace />;

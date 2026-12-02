@@ -2,9 +2,26 @@ import { describe, expect, it } from "vitest";
 
 import { resolveRedirect } from "./redirect";
 
-const signedOut = { signedIn: false, hasMembership: false };
-const noCompany = { signedIn: true, hasMembership: false };
-const member = { signedIn: true, hasMembership: true };
+const signedOut = {
+  signedIn: false,
+  mustChangePassword: false,
+  hasMembership: false,
+};
+const noCompany = {
+  signedIn: true,
+  mustChangePassword: false,
+  hasMembership: false,
+};
+const member = {
+  signedIn: true,
+  mustChangePassword: false,
+  hasMembership: true,
+};
+const mustChange = {
+  signedIn: true,
+  mustChangePassword: true,
+  hasMembership: true,
+};
 
 describe("resolveRedirect", () => {
   it("lets a signed-out visitor use the public screens only", () => {
@@ -25,5 +42,20 @@ describe("resolveRedirect", () => {
     // the membership appears -> straight to /jobs.
     expect(resolveRedirect(member, "onboarding")).toBe("/jobs");
     expect(resolveRedirect(member, "app")).toBeNull();
+  });
+
+  it("traps a user who must change their password on /set-password", () => {
+    expect(resolveRedirect(mustChange, "set-password")).toBeNull();
+    expect(resolveRedirect(mustChange, "public")).toBe("/set-password");
+    expect(resolveRedirect(mustChange, "onboarding")).toBe("/set-password");
+    expect(resolveRedirect(mustChange, "app")).toBe("/set-password");
+  });
+
+  it("sends everyone else away from /set-password", () => {
+    expect(resolveRedirect(signedOut, "set-password")).toBe("/login");
+    expect(resolveRedirect(noCompany, "set-password")).toBe(
+      "/onboarding/company",
+    );
+    expect(resolveRedirect(member, "set-password")).toBe("/jobs");
   });
 });

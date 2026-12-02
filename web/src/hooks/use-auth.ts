@@ -31,6 +31,24 @@ export async function signOut(): Promise<void> {
   queryClient.clear();
 }
 
+// Called from the set-password screen. The refresh matters: the access token
+// issued at login still carries must_change_password=true, and the fresh
+// session must be in the cache before the page navigates, or the route guard
+// reads the stale one and bounces straight back to /set-password.
+export async function completePasswordChange(
+  newPassword: string,
+): Promise<void> {
+  const { error } = await supabase.auth.updateUser({
+    password: newPassword,
+    data: { must_change_password: false },
+  });
+  if (error) throw error;
+
+  const { data, error: refreshError } = await supabase.auth.refreshSession();
+  if (refreshError) throw refreshError;
+  queryClient.setQueryData(SESSION_KEY, data.session);
+}
+
 async function fetchMembership(userId: string): Promise<Membership | null> {
   const { data, error } = await supabase
     .from("memberships")
@@ -61,6 +79,7 @@ export function useAuth() {
 
   const user = sessionQuery.data?.user ?? null;
   const userId = user?.id;
+  const mustChangeFlag: unknown = user?.user_metadata["must_change_password"];
 
   const membershipQuery = useQuery({
     queryKey: membershipKey(userId),
@@ -71,6 +90,7 @@ export function useAuth() {
 
   return {
     user,
+    mustChangePassword: mustChangeFlag === true,
     membership: membershipQuery.data ?? null,
     isLoading:
       sessionQuery.isPending ||

@@ -11,9 +11,9 @@ const authMessages: Record<string, string> = {
   signup_disabled: "Sign-ups are switched off right now.",
 };
 
-const NETWORK_MESSAGE =
+export const NETWORK_MESSAGE =
   "Can't reach the server — check your connection and try again.";
-const GENERIC_MESSAGE = "Something went wrong — please try again.";
+export const GENERIC_MESSAGE = "Something went wrong — please try again.";
 
 interface ErrorShape {
   code?: string;
