@@ -35,6 +35,9 @@ const TABLES = [
   "captures",
   "capture_media",
   "activity",
+  "ai_runs",
+  "proposed_changes",
+  "expenses",
 ] as const;
 const TASK_TITLES = ["Demo old roof", "Install underlayment", "Lay shingles"];
 
@@ -447,6 +450,217 @@ async function main() {
     !bActivity.error && (bActivity.data ?? []).length === 0,
     "B reads 0 activity rows",
     bActivity.error?.message ?? `got ${bActivity.data?.length} row(s)`,
+  );
+
+  console.log("\nProcessing 1 — save_capture_results is atomic and repeatable");
+  // Run the save twice with the same input: a retry must replace, never
+  // double, the pending changes and the "ready" activity row.
+  const saveChanges = [
+    {
+      tier: 2,
+      type: "task_status",
+      target_id: firstTaskId,
+      before: { status: "todo" },
+      after: { status: "done" },
+      reason: "'tile is done'",
+      flags: [],
+    },
+    {
+      tier: 3,
+      type: "client_update",
+      target_id: null,
+      before: null,
+      after: { text: "The tile is finished.", photo_paths: [filePath] },
+      reason: null,
+      flags: ["contains_money"],
+    },
+  ];
+  for (let run = 1; run <= 2; run++) {
+    const saved = await admin.rpc("save_capture_results", {
+      p_capture_id: captureId,
+      p_transcript: "Bathroom tile is done",
+      p_summary: "Tile finished in the bathroom.",
+      p_activity_summary: "Crew C's update is ready for review",
+      p_changes: saveChanges,
+    });
+    if (saved.error) {
+      throw new Error(`save_capture_results failed (run ${run}): ${saved.error.message}`);
+    }
+  }
+
+  const changeRows = await admin
+    .from("proposed_changes")
+    .select("id, status, flags")
+    .eq("capture_id", captureId);
+  check(
+    !changeRows.error && changeRows.data?.length === 2,
+    "running the save twice leaves one set of changes",
+    changeRows.error?.message ?? `got ${changeRows.data?.length} row(s)`,
+  );
+  check(
+    (changeRows.data ?? []).every((row) => row.status === "pending"),
+    "the saved changes are pending",
+  );
+  const readyActivity = await admin
+    .from("activity")
+    .select("summary")
+    .eq("capture_id", captureId)
+    .eq("type", "capture_ready");
+  check(
+    !readyActivity.error && readyActivity.data?.length === 1,
+    "and exactly one 'ready for review' activity row",
+    readyActivity.error?.message ?? `got ${readyActivity.data?.length} row(s)`,
+  );
+  const capAfterSave = await admin
+    .from("captures")
+    .select("status, transcript, summary")
+    .eq("id", captureId)
+    .single();
+  check(
+    capAfterSave.data?.status === "ready" &&
+      capAfterSave.data?.transcript === "Bathroom tile is done" &&
+      capAfterSave.data?.summary === "Tile finished in the bathroom.",
+    "the capture is ready, with transcript and summary saved",
+    capAfterSave.error?.message ?? `got status ${capAfterSave.data?.status}`,
+  );
+
+  const cClaimCall = await c.client.rpc("claim_capture", { p_capture_id: captureId });
+  check(cClaimCall.error !== null, "crew cannot call claim_capture");
+  const cSaveCall = await c.client.rpc("save_capture_results", {
+    p_capture_id: captureId,
+    p_transcript: null,
+    p_summary: "x",
+    p_activity_summary: "x",
+    p_changes: [],
+  });
+  check(cSaveCall.error !== null, "crew cannot call save_capture_results");
+
+  console.log("\nProcessing 2 — crew never see AI runs, proposed changes or expenses");
+  const aiRunIns = await admin.from("ai_runs").insert({
+    organization_id: orgA,
+    capture_id: captureId,
+    kind: "organize",
+    model: "test-model",
+    input_tokens: 1000,
+    output_tokens: 200,
+    cost_usd: 0.004,
+  });
+  if (aiRunIns.error) throw new Error(`Could not write an ai_runs row: ${aiRunIns.error.message}`);
+  const expenseIns = await admin.from("expenses").insert({
+    organization_id: orgA,
+    project_id: projectId,
+    capture_id: captureId,
+    supplier: "Home Depot",
+    amount_cents: 42800,
+    spent_on: "2026-12-01",
+  });
+  if (expenseIns.error) throw new Error(`Could not write an expense row: ${expenseIns.error.message}`);
+
+  for (const table of ["ai_runs", "proposed_changes", "expenses"] as const) {
+    const aRead = await a.client.from(table).select("id").eq("organization_id", orgA);
+    check(
+      !aRead.error && (aRead.data ?? []).length >= 1,
+      `owner A reads A's ${table}`,
+      aRead.error?.message ?? `got ${aRead.data?.length} row(s)`,
+    );
+    for (const [label, user] of [
+      ["crew C", c],
+      ["crew D", d],
+      ["owner B", b],
+    ] as const) {
+      const res = await user.client.from(table).select("id").eq("organization_id", orgA);
+      check(
+        !res.error && (res.data ?? []).length === 0,
+        `${label} reads 0 rows from ${table}`,
+        res.error?.message ?? `got ${res.data?.length} row(s)`,
+      );
+    }
+  }
+
+  const cExpenseIns = await c.client.from("expenses").insert({
+    organization_id: orgA,
+    project_id: projectId,
+    amount_cents: 1,
+  });
+  check(cExpenseIns.error !== null, "crew C cannot insert an expense");
+  const cDecide = await c.client
+    .from("proposed_changes")
+    .update({ status: "accepted" })
+    .eq("capture_id", captureId)
+    .select("id");
+  check(
+    cDecide.error !== null || (cDecide.data ?? []).length === 0,
+    "crew C cannot decide a proposed change",
+  );
+
+  console.log("\nProcessing 3 — claim_capture follows the retry rules");
+  const minutesAgo = (minutes: number) =>
+    new Date(Date.now() - minutes * 60_000).toISOString();
+  const captureInState = async (
+    status: string,
+    attempts: number,
+    startedMinutesAgo: number | null,
+  ): Promise<string> => {
+    const ins = await admin
+      .from("captures")
+      .insert({
+        organization_id: orgA,
+        project_id: projectId,
+        author_id: c.id,
+        note_text: "claim-rule test",
+        status,
+        attempts,
+        processing_started_at:
+          startedMinutesAgo === null ? null : minutesAgo(startedMinutesAgo),
+        submitted_at: minutesAgo(30),
+        idempotency_key: crypto.randomUUID(),
+      })
+      .select("id")
+      .single();
+    if (ins.error || !ins.data) {
+      throw new Error(`Could not seed a ${status} capture: ${ins.error?.message}`);
+    }
+    return ins.data.id as string;
+  };
+  const claims = async (id: string): Promise<boolean> => {
+    const res = await admin.rpc("claim_capture", { p_capture_id: id });
+    if (res.error) throw new Error(`claim_capture failed: ${res.error.message}`);
+    return Array.isArray(res.data) && res.data.length === 1;
+  };
+
+  check(await claims(await captureInState("pending", 0, null)), "claims a pending capture");
+  check(
+    !(await claims(await captureInState("failed", 3, 10))),
+    "refuses a failed capture at 3 attempts",
+  );
+  check(
+    !(await claims(await captureInState("failed", 2, 1))),
+    "refuses a failed capture younger than 2 minutes",
+  );
+  check(
+    await claims(await captureInState("failed", 2, 10)),
+    "claims a failed capture after the 2-minute backoff",
+  );
+  check(
+    await claims(await captureInState("processing", 2, 10)),
+    "reclaims a capture stuck in processing for 10 minutes",
+  );
+  check(
+    !(await claims(await captureInState("processing", 5, 10))),
+    "refuses a stuck capture at 5 attempts",
+  );
+  check(
+    !(await claims(await captureInState("processing", 1, 1))),
+    "leaves a freshly claimed capture alone",
+  );
+
+  const countedId = await captureInState("pending", 2, null);
+  const counted = await admin.rpc("claim_capture", { p_capture_id: countedId });
+  const countedRow = (counted.data as { status: string; attempts: number }[] | null)?.[0];
+  check(
+    countedRow?.status === "processing" && countedRow?.attempts === 3,
+    "a claim sets processing and counts the attempt",
+    `got ${countedRow?.status} / ${countedRow?.attempts}`,
   );
 }
 

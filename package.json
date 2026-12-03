@@ -18,6 +18,7 @@
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "test:rls": "npm run test:rls -w @sharedlook/api",
+    "try:capture": "npm run try:capture -w @sharedlook/api --",
     "db:types": "npx supabase gen types typescript --remote --schema public > shared/src/database.types.ts"
   },
   "devDependencies": {

@@ -73,6 +73,73 @@ export type Database = {
           },
         ]
       }
+      ai_runs: {
+        Row: {
+          audio_seconds: number | null
+          capture_id: string | null
+          cost_usd: number | null
+          created_at: string
+          duration_ms: number | null
+          error: string | null
+          id: string
+          input_tokens: number | null
+          kind: string
+          model: string | null
+          organization_id: string
+          output_tokens: number | null
+          prompt_version: string | null
+          raw_output: Json | null
+        }
+        ComputedFields: never
+        Insert: {
+          audio_seconds?: number | null
+          capture_id?: string | null
+          cost_usd?: number | null
+          created_at?: string
+          duration_ms?: number | null
+          error?: string | null
+          id?: string
+          input_tokens?: number | null
+          kind: string
+          model?: string | null
+          organization_id: string
+          output_tokens?: number | null
+          prompt_version?: string | null
+          raw_output?: Json | null
+        }
+        Update: {
+          audio_seconds?: number | null
+          capture_id?: string | null
+          cost_usd?: number | null
+          created_at?: string
+          duration_ms?: number | null
+          error?: string | null
+          id?: string
+          input_tokens?: number | null
+          kind?: string
+          model?: string | null
+          organization_id?: string
+          output_tokens?: number | null
+          prompt_version?: string | null
+          raw_output?: Json | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_runs_capture_id_fkey"
+            columns: ["capture_id"]
+            isOneToOne: false
+            referencedRelation: "captures"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_runs_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       capture_media: {
         Row: {
           capture_id: string
@@ -201,6 +268,68 @@ export type Database = {
           },
         ]
       }
+      expenses: {
+        Row: {
+          amount_cents: number
+          capture_id: string | null
+          created_at: string
+          created_by: string | null
+          currency: string
+          id: string
+          organization_id: string
+          project_id: string
+          spent_on: string | null
+          supplier: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          amount_cents: number
+          capture_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          id?: string
+          organization_id: string
+          project_id: string
+          spent_on?: string | null
+          supplier?: string | null
+        }
+        Update: {
+          amount_cents?: number
+          capture_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          id?: string
+          organization_id?: string
+          project_id?: string
+          spent_on?: string | null
+          supplier?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "expenses_capture_id_fkey"
+            columns: ["capture_id"]
+            isOneToOne: false
+            referencedRelation: "captures"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "expenses_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "expenses_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       memberships: {
         Row: {
           created_at: string
@@ -313,6 +442,83 @@ export type Database = {
           },
         ]
       }
+      proposed_changes: {
+        Row: {
+          after: Json | null
+          before: Json | null
+          capture_id: string
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          flags: string[]
+          id: string
+          organization_id: string
+          project_id: string
+          reason: string | null
+          status: string
+          target_id: string | null
+          tier: number
+          type: string
+        }
+        ComputedFields: never
+        Insert: {
+          after?: Json | null
+          before?: Json | null
+          capture_id: string
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          flags?: string[]
+          id?: string
+          organization_id: string
+          project_id: string
+          reason?: string | null
+          status?: string
+          target_id?: string | null
+          tier: number
+          type: string
+        }
+        Update: {
+          after?: Json | null
+          before?: Json | null
+          capture_id?: string
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          flags?: string[]
+          id?: string
+          organization_id?: string
+          project_id?: string
+          reason?: string | null
+          status?: string
+          target_id?: string | null
+          tier?: number
+          type?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "proposed_changes_capture_id_fkey"
+            columns: ["capture_id"]
+            isOneToOne: false
+            referencedRelation: "captures"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "proposed_changes_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "proposed_changes_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tasks: {
         Row: {
           created_at: string
@@ -367,6 +573,33 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      claim_capture: {
+        Args: { p_capture_id: string }
+        Returns: {
+          attempts: number
+          audience: string
+          author_id: string | null
+          client_timezone: string | null
+          created_at: string
+          id: string
+          idempotency_key: string
+          last_error: string | null
+          note_text: string | null
+          organization_id: string
+          processing_started_at: string | null
+          project_id: string
+          status: string
+          submitted_at: string | null
+          summary: string | null
+          transcript: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "captures"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       create_organization: {
         Args: { p_full_name: string; p_name: string; p_trade: string }
         Returns: string
@@ -383,6 +616,16 @@ export type Database = {
           p_tasks: string[]
         }
         Returns: string
+      }
+      save_capture_results: {
+        Args: {
+          p_activity_summary: string
+          p_capture_id: string
+          p_changes: Json
+          p_summary: string
+          p_transcript: string
+        }
+        Returns: undefined
       }
     }
     Enums: {

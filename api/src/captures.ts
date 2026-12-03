@@ -1,7 +1,6 @@
 import { Router, type Request, type Response } from "express";
 
 import { requireAuth, type AuthedLocals } from "./auth";
-import { startCaptureProcessing } from "./process-capture";
 import type { AdminClient } from "./supabase";
 
 const GENERIC_ERROR = "Something went wrong — please try again.";
@@ -11,9 +10,13 @@ const ALREADY_SENT_ERROR = "This update was already sent.";
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// The phone calls this once the draft row and its files are in place. Only
-// the flip from draft to pending happens here — processing is Phase 4.
-export function capturesRouter(supabase: AdminClient): Router {
+// The phone calls this once the draft row and its files are in place: the
+// flip from draft to pending, then onSubmitted kicks off processing without
+// being awaited (index.ts wires the real processor; tests pass nothing).
+export function capturesRouter(
+  supabase: AdminClient,
+  onSubmitted: (captureId: string) => void = () => {},
+): Router {
   const router = Router();
 
   router.post(
@@ -116,7 +119,7 @@ export function capturesRouter(supabase: AdminClient): Router {
         console.error("activity insert failed:", activity.error.message);
       }
 
-      startCaptureProcessing(captureId);
+      onSubmitted(captureId);
 
       res
         .set("Cache-Control", "no-store")

@@ -97,5 +97,12 @@ export const teammateCreatedSchema = z.object({
 
 export type TeammateCreated = z.infer<typeof teammateCreatedSchema>;
 
+export {
+  organizedChangeSchema,
+  organizeResultSchema,
+  type OrganizedChange,
+  type OrganizeResult,
+} from "./organize";
+
 // Generated from the live schema by `npm run db:types` at the repo root.
 export type * from "./database.types";
