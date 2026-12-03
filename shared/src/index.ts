@@ -97,6 +97,46 @@ export const teammateCreatedSchema = z.object({
 
 export type TeammateCreated = z.infer<typeof teammateCreatedSchema>;
 
+// ---------------------------------------------------------------------------
+// Homeowner page (GET/POST /public/c/:token)
+
+// What the homeowner types into the reply box. The API is the authority; the
+// web form reuses it for a friendly early error.
+export const clientMessageSchema = z.object({
+  body: z
+    .string()
+    .trim()
+    .min(1, "Type a message first.")
+    .max(1000, "Keep your message under 1,000 characters."),
+});
+
+export type ClientMessage = z.infer<typeof clientMessageSchema>;
+
+// Everything the homeowner page can ever receive. The API builds this in one
+// function, toClientView(), and a test fails if a response ever carries a key
+// that isn't here. No expenses, money, captures, transcripts, proposed
+// changes, staff names or ids, task names, or the client's own contact
+// details — a forwarded link must expose none of them.
+export type ClientViewUpdate = {
+  body: string;
+  publishedAt: string;
+  photos: string[]; // signed URLs, valid one hour
+};
+
+export type ClientViewMessage = {
+  body: string;
+  createdAt: string;
+};
+
+export type ClientView = {
+  companyName: string;
+  jobName: string;
+  targetDate: string | null;
+  progress: { done: number; total: number };
+  updates: ClientViewUpdate[]; // newest first
+  messages: ClientViewMessage[]; // oldest first
+};
+
 export {
   organizedChangeSchema,
   organizeResultSchema,

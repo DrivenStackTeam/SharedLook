@@ -27,6 +27,40 @@ function errorMessageOf(json: unknown): string {
   return GENERIC_MESSAGE;
 }
 
+async function parseResponse<T>(response: Response): Promise<T> {
+  const json: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new ApiError(response.status, errorMessageOf(json));
+  }
+  return json as T;
+}
+
+// The homeowner page calls these two. No session and no Authorization
+// header on purpose: the link token in the path is the whole credential.
+export async function apiGetPublic<T>(path: string): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${config.apiUrl}${path}`);
+  } catch {
+    throw new ApiError(0, NETWORK_MESSAGE);
+  }
+  return parseResponse<T>(response);
+}
+
+export async function apiPostPublic<T>(path: string, body: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${config.apiUrl}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, NETWORK_MESSAGE);
+  }
+  return parseResponse<T>(response);
+}
+
 // POST to our own API as the signed-in user. getSession() refreshes an
 // expired access token by itself, so the token is read fresh on every call.
 export async function apiPost<T>(path: string, body: unknown): Promise<T> {
@@ -50,9 +84,5 @@ export async function apiPost<T>(path: string, body: unknown): Promise<T> {
     throw new ApiError(0, NETWORK_MESSAGE);
   }
 
-  const json: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new ApiError(response.status, errorMessageOf(json));
-  }
-  return json as T;
+  return parseResponse<T>(response);
 }

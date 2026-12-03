@@ -12,6 +12,19 @@ function taskCount(job: JobListItem) {
   return `${String(job.tasksDone)} of ${String(job.tasksTotal)}`;
 }
 
+// Marks jobs with a client message nobody has opened yet. Opening the job
+// clears it.
+function UnreadDot({ show }: { show: boolean }) {
+  if (!show) return null;
+  return (
+    <span
+      className="inline-block size-2 shrink-0 rounded-full bg-primary"
+      role="status"
+      aria-label="New message from client"
+    />
+  );
+}
+
 export default function Jobs() {
   const { membership } = useAuth();
   const navigate = useNavigate();
@@ -96,7 +109,10 @@ export default function Jobs() {
                     className="cursor-pointer border-b last:border-0 hover:bg-secondary/50"
                   >
                     <td className="px-4 py-3 font-medium text-foreground">
-                      {job.name}
+                      <span className="flex items-center gap-2">
+                        {job.name}
+                        <UnreadDot show={job.hasUnreadMessages} />
+                      </span>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
                       {job.clientName}
@@ -136,8 +152,9 @@ export default function Jobs() {
                   className="flex min-h-12 items-center gap-3 rounded-2xl border bg-card p-4 active:bg-secondary"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-base font-semibold text-foreground">
-                      {job.name}
+                    <p className="flex items-center gap-2 text-base font-semibold text-foreground">
+                      <span className="truncate">{job.name}</span>
+                      <UnreadDot show={job.hasUnreadMessages} />
                     </p>
                     {job.clientName !== null && (
                       <p className="mt-0.5 truncate text-sm text-muted-foreground">

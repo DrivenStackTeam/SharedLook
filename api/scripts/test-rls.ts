@@ -39,6 +39,8 @@ const TABLES = [
   "proposed_changes",
   "expenses",
   "client_updates",
+  "client_links",
+  "client_messages",
 ] as const;
 const TASK_TITLES = ["Demo old roof", "Install underlayment", "Lay shingles"];
 
@@ -1016,6 +1018,103 @@ async function main() {
     `got ${JSON.stringify(census.data)}`,
   );
   check((await expenseDelta()) === 1, "exactly the confirmed expense applied");
+
+  console.log("\nClient link — owner/office only, and the token stays database-made");
+  // Owner A creates the job's link. The insert names no token: the column
+  // grant hides it on insert and the database default generates it.
+  const linkIns = await a.client
+    .from("client_links")
+    .insert({ organization_id: orgA, project_id: projectId })
+    .select("id, token")
+    .single();
+  check(
+    linkIns.error === null && linkIns.data.token.length === 64,
+    "owner A creates a client link and reads its token back",
+    linkIns.error?.message,
+  );
+
+  // A homeowner reply, written the way the API writes it: with the secret
+  // key. The browser has no insert grant at all.
+  const msgSeed = await admin.from("client_messages").insert({
+    organization_id: orgA,
+    project_id: projectId,
+    body: "Looks great so far!",
+  });
+  if (msgSeed.error) throw new Error(`could not seed a client message: ${msgSeed.error.message}`);
+
+  for (const [label, user] of [
+    ["crew C", c],
+    ["crew D", d],
+    ["owner B", b],
+  ] as const) {
+    for (const table of ["client_links", "client_messages"] as const) {
+      const res = await user.client.from(table).select("id").eq("organization_id", orgA);
+      check(
+        !res.error && (res.data ?? []).length === 0,
+        `${label} reads 0 rows from ${table}`,
+        res.error?.message ?? `got ${res.data?.length} row(s)`,
+      );
+    }
+  }
+
+  const crewLinkIns = await c.client
+    .from("client_links")
+    .insert({ organization_id: orgA, project_id: projectId });
+  check(crewLinkIns.error !== null, "crew C cannot create a client link");
+  const bLinkIns = await b.client
+    .from("client_links")
+    .insert({ organization_id: orgA, project_id: projectId });
+  check(bLinkIns.error !== null, "owner B cannot create a link for A's job");
+  const crewMsgIns = await c.client.from("client_messages").insert({
+    organization_id: orgA,
+    project_id: projectId,
+    body: "crew pretending to be the client",
+  });
+  check(crewMsgIns.error !== null, "crew C cannot insert a client message");
+
+  // Crew share the authenticated role's column grants, so RLS is what must
+  // stop them: the update may not error, but it must touch 0 rows.
+  const crewMarksRead = await c.client
+    .from("client_messages")
+    .update({ read_at: new Date().toISOString() })
+    .eq("organization_id", orgA)
+    .select("id");
+  check(
+    crewMarksRead.error !== null || (crewMarksRead.data ?? []).length === 0,
+    "crew C cannot mark client messages read",
+  );
+  const ownerPicksToken = await a.client
+    .from("client_links")
+    .update({ token: "a".repeat(64) })
+    .eq("organization_id", orgA)
+    .select("id");
+  check(
+    ownerPicksToken.error !== null,
+    "even the owner cannot rewrite a link's token (column grant)",
+  );
+
+  const ownerMarksRead = await a.client
+    .from("client_messages")
+    .update({ read_at: new Date().toISOString() })
+    .eq("organization_id", orgA)
+    .is("read_at", null)
+    .select("id");
+  check(
+    ownerMarksRead.error === null && (ownerMarksRead.data ?? []).length === 1,
+    "owner A marks the client message read",
+    ownerMarksRead.error?.message,
+  );
+  const ownerRevokes = await a.client
+    .from("client_links")
+    .update({ revoked_at: new Date().toISOString() })
+    .eq("organization_id", orgA)
+    .is("revoked_at", null)
+    .select("id");
+  check(
+    ownerRevokes.error === null && (ownerRevokes.data ?? []).length === 1,
+    "owner A revokes the link (Reset link, step one)",
+    ownerRevokes.error?.message,
+  );
 }
 
 async function cleanUp() {

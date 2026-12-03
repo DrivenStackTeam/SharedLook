@@ -1,6 +1,17 @@
 import { jobTaskSchema } from "@sharedlook/shared";
-import { ArrowLeft, MapPin, Mic, Phone, Plus } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Link2,
+  MapPin,
+  Mic,
+  Phone,
+  Plus,
+  RotateCcw,
+  Share2,
+} from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 
 import { Button } from "@/components/ui/button";
@@ -10,6 +21,13 @@ import { Progress } from "@/components/ui/progress";
 import { useActivity } from "@/hooks/use-activity";
 import { useAuth } from "@/hooks/use-auth";
 import { useCaptures, type CaptureListItem } from "@/hooks/use-captures";
+import {
+  createClientLink,
+  markClientMessagesRead,
+  resetClientLink,
+  useClientLink,
+  useClientMessages,
+} from "@/hooks/use-client-link";
 import { expenseTotals, useExpenses } from "@/hooks/use-expenses";
 import { addTask, canEditJobs, setTaskDone, useJob } from "@/hooks/use-jobs";
 import { useTeam } from "@/hooks/use-team";
@@ -176,6 +194,17 @@ export default function JobDetail() {
         )}
       </div>
 
+      {/* The private homeowner link. Owner/office only; crew never see it
+          and RLS would hand them nothing anyway. */}
+      {canEdit && (
+        <ClientLinkCard
+          jobId={job.id}
+          organizationId={job.organizationId}
+          jobName={job.name}
+          clientName={job.clientName}
+        />
+      )}
+
       {/* Every role sends updates — crew most of all. */}
       <Button
         asChild
@@ -264,6 +293,9 @@ export default function JobDetail() {
         <UpdatesList jobId={job.id} organizationId={job.organizationId} />
       </section>
 
+      {/* Homeowner replies are owner/office only, like the link itself. */}
+      {canEdit && <ClientMessagesSection jobId={job.id} />}
+
       {/* Money is owner/office only; crew never see this section and RLS
           would return them nothing anyway. */}
       {canEdit && <ExpensesSection jobId={job.id} />}
@@ -273,6 +305,221 @@ export default function JobDetail() {
         <ActivityFeed jobId={job.id} organizationId={job.organizationId} />
       </section>
     </div>
+  );
+}
+
+// Create, copy, share and reset the link the homeowner opens. The URL is
+// built from the web app's own origin — the API lives elsewhere.
+function ClientLinkCard({
+  jobId,
+  organizationId,
+  jobName,
+  clientName,
+}: {
+  jobId: string;
+  organizationId: string;
+  jobName: string;
+  clientName: string | null;
+}) {
+  const linkQuery = useClientLink(jobId);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [confirmingReset, setConfirmingReset] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const link = linkQuery.data ?? null;
+  const url =
+    link === null ? null : `${window.location.origin}/c/${link.token}`;
+
+  async function handleCreate() {
+    setError(null);
+    setBusy(true);
+    try {
+      await createClientLink({ organizationId, projectId: jobId });
+    } catch (createError) {
+      setError(friendlyRpcError(createError));
+    }
+    setBusy(false);
+  }
+
+  async function handleCopy() {
+    if (url === null) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch {
+      // Clipboard access needs HTTPS or localhost; the link stays visible
+      // on screen to copy by hand.
+    }
+  }
+
+  async function handleShare() {
+    if (url === null) return;
+    try {
+      await navigator.share({
+        text: `Hi ${clientName ?? "there"}, you can follow the ${jobName} job here: ${url}`,
+      });
+    } catch {
+      // The share sheet was dismissed — nothing to do.
+    }
+  }
+
+  async function handleReset() {
+    setError(null);
+    setBusy(true);
+    try {
+      await resetClientLink({ organizationId, projectId: jobId });
+      setConfirmingReset(false);
+      setCopied(false);
+    } catch (resetError) {
+      setError(friendlyRpcError(resetError));
+    }
+    setBusy(false);
+  }
+
+  return (
+    <div className="mb-4 rounded-2xl border bg-card p-4">
+      <p className={CARD_LABEL_CLASS}>Client link</p>
+      {linkQuery.isPending ? (
+        <p className="mt-1.5 text-sm text-muted-foreground">Loading…</p>
+      ) : linkQuery.isError ? (
+        <p className="mt-1.5 text-sm text-muted-foreground">
+          Couldn't load the client link — check your connection.
+        </p>
+      ) : link === null ? (
+        <>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            Create a private link and text it to your client. They see
+            progress and published updates — no app, no account.
+          </p>
+          <Button
+            onClick={() => void handleCreate()}
+            disabled={busy}
+            className="mt-3 min-h-11 gap-1.5 rounded-full px-4"
+          >
+            <Link2 className="size-4" aria-hidden="true" />
+            Create link
+          </Button>
+        </>
+      ) : (
+        <>
+          <p className="mt-2 rounded-xl bg-muted px-3 py-2 font-mono text-xs break-all text-muted-foreground">
+            {url}
+          </p>
+          {confirmingReset ? (
+            <div className="mt-3">
+              <p className="text-sm font-medium text-foreground">
+                Reset this link? The old one stops working the moment you do
+                — you'll need to send your client the new one.
+              </p>
+              <div className="mt-2 flex gap-2">
+                <Button
+                  variant="destructive"
+                  onClick={() => void handleReset()}
+                  disabled={busy}
+                  className="min-h-11 rounded-full px-4"
+                >
+                  {busy ? "Resetting…" : "Yes, reset it"}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => setConfirmingReset(false)}
+                  disabled={busy}
+                  className="min-h-11 rounded-full px-4"
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                onClick={() => void handleCopy()}
+                className="min-h-11 gap-1.5 rounded-full px-4"
+              >
+                {copied ? (
+                  <Check className="size-4" aria-hidden="true" />
+                ) : (
+                  <Copy className="size-4" aria-hidden="true" />
+                )}
+                {copied ? "Copied" : "Copy link"}
+              </Button>
+              {"share" in navigator && (
+                <Button
+                  variant="outline"
+                  onClick={() => void handleShare()}
+                  className="min-h-11 gap-1.5 rounded-full px-4"
+                >
+                  <Share2 className="size-4" aria-hidden="true" />
+                  Share
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                onClick={() => setConfirmingReset(true)}
+                className="min-h-11 gap-1.5 rounded-full px-4"
+              >
+                <RotateCcw className="size-4" aria-hidden="true" />
+                Reset link
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+      {error !== null && (
+        <p role="alert" className="mt-2 text-sm font-medium text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// What the homeowner wrote back, newest first. Message text renders as a
+// plain text node — never HTML or Markdown.
+function ClientMessagesSection({ jobId }: { jobId: string }) {
+  const messagesQuery = useClientMessages(jobId);
+  const messages = messagesQuery.data ?? [];
+  const hasUnread = messages.some((message) => message.readAt === null);
+
+  // Opening the job marks them read; the jobs-list dot clears on its next
+  // fetch. Best effort — a failure just leaves the dot in place.
+  useEffect(() => {
+    if (!hasUnread) return;
+    void markClientMessagesRead(jobId).catch(() => undefined);
+  }, [hasUnread, jobId]);
+
+  return (
+    <section className="mt-6">
+      <h2 className={cn(CARD_LABEL_CLASS, "mb-2")}>Messages from client</h2>
+      {messagesQuery.isPending ? (
+        <div className="rounded-2xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
+          Loading messages…
+        </div>
+      ) : messagesQuery.isError ? (
+        <div className="rounded-2xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
+          Couldn't load messages — check your connection.
+        </div>
+      ) : messages.length === 0 ? (
+        <div className="rounded-2xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
+          No messages yet — replies from the client link land here.
+        </div>
+      ) : (
+        <ol className="space-y-3">
+          {messages.map((message) => (
+            <li key={message.id} className="rounded-2xl border bg-card p-4">
+              <p className="text-sm whitespace-pre-wrap text-foreground">
+                {message.body}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {formatDateTime(message.createdAt)}
+              </p>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }
 

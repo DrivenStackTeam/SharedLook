@@ -7,6 +7,7 @@ import express, {
 } from "express";
 
 import { capturesRouter } from "./captures";
+import { publicRouter } from "./public";
 import type { AdminClient } from "./supabase";
 import { teammatesRouter } from "./teammates";
 
@@ -21,6 +22,10 @@ export function createApp({
 }) {
   const app = express();
 
+  // Railway sits one proxy in front of us. Without this, every request
+  // looks like it comes from the proxy and the rate limits see one IP.
+  app.set("trust proxy", 1);
+
   app.use(cors({ origin: webOrigin }));
   app.use(express.json());
 
@@ -30,6 +35,7 @@ export function createApp({
 
   app.use(teammatesRouter(supabase));
   app.use(capturesRouter(supabase, onCaptureSubmitted));
+  app.use(publicRouter(supabase));
 
   // Express's own fallback answers with an HTML error page; the web app
   // expects { error } JSON everywhere. Exactly four parameters make Express

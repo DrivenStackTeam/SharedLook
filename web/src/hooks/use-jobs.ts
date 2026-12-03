@@ -26,12 +26,17 @@ export interface JobListItem {
   targetDate: string | null;
   tasksDone: number;
   tasksTotal: number;
+  hasUnreadMessages: boolean;
 }
 
 async function fetchJobs(organizationId: string): Promise<JobListItem[]> {
+  // Crew can't read client_messages, so RLS hands them an empty embed and
+  // the unread dot simply never shows for them.
   const { data, error } = await supabase
     .from("projects")
-    .select("id, name, client_name, target_date, tasks(status)")
+    .select(
+      "id, name, client_name, target_date, tasks(status), client_messages(read_at)",
+    )
     .eq("organization_id", organizationId)
     .eq("status", "active")
     .order("created_at", { ascending: false });
@@ -43,6 +48,9 @@ async function fetchJobs(organizationId: string): Promise<JobListItem[]> {
     targetDate: row.target_date,
     tasksDone: row.tasks.filter((task) => task.status === "done").length,
     tasksTotal: row.tasks.length,
+    hasUnreadMessages: row.client_messages.some(
+      (message) => message.read_at === null,
+    ),
   }));
 }
 

@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router";
 
 import AppShell from "@/components/layout/AppShell";
 import Capture from "@/pages/Capture";
+import ClientTracking from "@/pages/ClientTracking";
 import JobDetail from "@/pages/JobDetail";
 import Jobs from "@/pages/Jobs";
 import JobNew from "@/pages/JobNew";
@@ -18,6 +19,10 @@ import { Guard, RoleGuard } from "@/routes/guards";
 export default function App() {
   return (
     <Routes>
+      {/* The homeowner's page. Deliberately outside every guard: it has no
+          login, and Guard area="public" would bounce a signed-in owner who
+          opens their own client link to /jobs. */}
+      <Route path="/c/:token" element={<ClientTracking />} />
       <Route
         path="/signup"
         element={
