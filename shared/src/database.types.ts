@@ -268,6 +268,65 @@ export type Database = {
           },
         ]
       }
+      client_updates: {
+        Row: {
+          body: string
+          capture_id: string | null
+          created_at: string
+          id: string
+          organization_id: string
+          photo_paths: string[]
+          project_id: string
+          published_at: string
+          published_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          body: string
+          capture_id?: string | null
+          created_at?: string
+          id?: string
+          organization_id: string
+          photo_paths?: string[]
+          project_id: string
+          published_at?: string
+          published_by?: string | null
+        }
+        Update: {
+          body?: string
+          capture_id?: string | null
+          created_at?: string
+          id?: string
+          organization_id?: string
+          photo_paths?: string[]
+          project_id?: string
+          published_at?: string
+          published_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "client_updates_capture_id_fkey"
+            columns: ["capture_id"]
+            isOneToOne: false
+            referencedRelation: "captures"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "client_updates_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "client_updates_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       expenses: {
         Row: {
           amount_cents: number
@@ -573,6 +632,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      accept_all_tier2: { Args: { p_capture_id: string }; Returns: undefined }
       claim_capture: {
         Args: { p_capture_id: string }
         Returns: {
@@ -616,6 +676,19 @@ export type Database = {
           p_tasks: string[]
         }
         Returns: string
+      }
+      decide_change: {
+        Args: { p_accept: boolean; p_after?: Json; p_change_id: string }
+        Returns: undefined
+      }
+      publish_client_update: {
+        Args: {
+          p_body: string
+          p_change_id: string
+          p_confirm_money?: boolean
+          p_photo_paths: string[]
+        }
+        Returns: undefined
       }
       save_capture_results: {
         Args: {

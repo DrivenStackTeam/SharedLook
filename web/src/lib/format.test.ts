@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDate, formatDateTime, formatPhone, telHref } from "./format";
+import {
+  currencySymbol,
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  formatPhone,
+  telHref,
+} from "./format";
 
 describe("formatDate", () => {
   it("shows the calendar day it was given, regardless of timezone", () => {
@@ -23,6 +30,28 @@ describe("formatDateTime", () => {
 
   it("returns anything unparsable unchanged", () => {
     expect(formatDateTime("just now")).toBe("just now");
+  });
+});
+
+describe("formatMoney", () => {
+  it("shows cents as the row's own currency", () => {
+    expect(formatMoney(42800, "USD")).toBe("$428.00");
+    expect(formatMoney(120050, "GBP")).toBe("£1,200.50");
+  });
+
+  it("falls back to the stored code when the currency is unknown", () => {
+    expect(formatMoney(500, "??")).toBe("5.00 ??");
+  });
+});
+
+describe("currencySymbol", () => {
+  it("gives the symbol for a known currency", () => {
+    expect(currencySymbol("USD")).toBe("$");
+    expect(currencySymbol("GBP")).toBe("£");
+  });
+
+  it("falls back to the stored code when the currency is unknown", () => {
+    expect(currencySymbol("??")).toBe("??");
   });
 });
 

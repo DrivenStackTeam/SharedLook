@@ -38,6 +38,7 @@ const TABLES = [
   "ai_runs",
   "proposed_changes",
   "expenses",
+  "client_updates",
 ] as const;
 const TASK_TITLES = ["Demo old roof", "Install underlayment", "Lay shingles"];
 
@@ -662,6 +663,359 @@ async function main() {
     "a claim sets processing and counts the attempt",
     `got ${countedRow?.status} / ${countedRow?.attempts}`,
   );
+
+  console.log("\nReview 0 — seeding the review scenario");
+  // Processing 1 left two pending changes on captureId: a tier-2 task_status
+  // (firstTaskId todo -> done) and a tier-3 client_update with the photo.
+  // Add a receipt media row and three more changes, so the capture carries
+  // the full review spread: two tier-2s, an expense and two client drafts.
+  const existingChanges = await admin
+    .from("proposed_changes")
+    .select("id, type")
+    .eq("capture_id", captureId);
+  const pcTaskStatus = existingChanges.data?.find((r) => r.type === "task_status")?.id as string;
+  const pcClientUpdate1 = existingChanges.data?.find((r) => r.type === "client_update")?.id as string;
+  if (!pcTaskStatus || !pcClientUpdate1) {
+    throw new Error("Processing 1 did not leave the expected pending changes");
+  }
+
+  // A receipt row in the database is enough: the publish guard checks
+  // capture_media, not storage, so no file upload is needed.
+  const receiptPath = `${orgA}/${projectId}/${captureId}/receipt.png`;
+  const receiptIns = await admin.from("capture_media").insert({
+    organization_id: orgA,
+    capture_id: captureId,
+    kind: "receipt",
+    storage_path: receiptPath,
+    mime_type: "image/png",
+  });
+  if (receiptIns.error) throw new Error(`Could not seed the receipt row: ${receiptIns.error.message}`);
+
+  const seeded = await admin
+    .from("proposed_changes")
+    .insert([
+      {
+        organization_id: orgA,
+        project_id: projectId,
+        capture_id: captureId,
+        tier: 2,
+        type: "new_task",
+        after: { title: "Order flashing", due_date: null },
+        reason: "'need flashing'",
+        status: "pending",
+      },
+      {
+        organization_id: orgA,
+        project_id: projectId,
+        capture_id: captureId,
+        tier: 4,
+        type: "expense",
+        after: { supplier: "Home Depot", amount_cents: 42800, currency: "USD", spent_on: "2026-12-01" },
+        reason: "receipt",
+        status: "pending",
+      },
+      {
+        organization_id: orgA,
+        project_id: projectId,
+        capture_id: captureId,
+        tier: 3,
+        type: "client_update",
+        after: { text: "Second draft", photo_paths: [] },
+        status: "pending",
+      },
+    ])
+    .select("id, type");
+  if (seeded.error) throw new Error(`Could not seed review changes: ${seeded.error.message}`);
+  const pcNewTask = seeded.data.find((r) => r.type === "new_task")?.id as string;
+  const pcExpense = seeded.data.find((r) => r.type === "expense")?.id as string;
+  const pcClientUpdate2 = seeded.data.find((r) => r.type === "client_update")?.id as string;
+
+  // Processing 2 already inserted one expense; count changes against this.
+  const expenseBaseline =
+    (await admin.from("expenses").select("id").eq("project_id", projectId)).data?.length ?? 0;
+  const expenseDelta = async () =>
+    ((await admin.from("expenses").select("id").eq("project_id", projectId)).data?.length ?? 0) -
+    expenseBaseline;
+  const changeStatus = async (id: string) =>
+    (await admin.from("proposed_changes").select("status").eq("id", id).single()).data?.status;
+
+  console.log("\nReview 1 — crew and company B can't call the decision functions");
+  for (const [label, user] of [
+    ["crew C", c],
+    ["owner B", b],
+  ] as const) {
+    const dec = await user.client.rpc("decide_change", {
+      p_change_id: pcTaskStatus,
+      p_accept: true,
+    });
+    check(dec.error !== null, `${label} cannot decide a change`);
+    const all = await user.client.rpc("accept_all_tier2", { p_capture_id: captureId });
+    check(all.error !== null, `${label} cannot accept all`);
+    const pub = await user.client.rpc("publish_client_update", {
+      p_change_id: pcClientUpdate1,
+      p_body: "hi",
+      p_photo_paths: [],
+    });
+    check(pub.error !== null, `${label} cannot publish`);
+  }
+  const ghost = await a.client.rpc("decide_change", {
+    p_change_id: crypto.randomUUID(),
+    p_accept: true,
+  });
+  check(ghost.error !== null, "a change id that doesn't exist is refused");
+
+  const afterReview1 = await admin
+    .from("proposed_changes")
+    .select("status")
+    .eq("capture_id", captureId);
+  check(
+    afterReview1.data?.length === 5 && afterReview1.data.every((r) => r.status === "pending"),
+    "all five changes are still pending",
+    `got ${JSON.stringify(afterReview1.data)}`,
+  );
+  const taskUntouched = await admin.from("tasks").select("status").eq("id", firstTaskId).single();
+  check(taskUntouched.data?.status === "todo", "the task is still todo");
+  check((await expenseDelta()) === 0, "no expense row appeared");
+  const noUpdates = await admin.from("client_updates").select("id").eq("organization_id", orgA);
+  check((noUpdates.data ?? []).length === 0, "no client update was published");
+
+  console.log("\nReview 2 — publish guards hold before anything is decided");
+  const acceptViaDecide = await a.client.rpc("decide_change", {
+    p_change_id: pcClientUpdate1,
+    p_accept: true,
+  });
+  check(acceptViaDecide.error !== null, "decide_change cannot accept a client update");
+  const withReceipt = await a.client.rpc("publish_client_update", {
+    p_change_id: pcClientUpdate1,
+    p_body: "Tile is done.",
+    p_photo_paths: [filePath, receiptPath],
+  });
+  check(withReceipt.error !== null, "publishing with the receipt's path is refused");
+  const withGhostPath = await a.client.rpc("publish_client_update", {
+    p_change_id: pcClientUpdate1,
+    p_body: "Tile is done.",
+    p_photo_paths: [`${orgA}/${projectId}/${captureId}/nope.png`],
+  });
+  check(withGhostPath.error !== null, "publishing with an unknown path is refused");
+  const blankBody = await a.client.rpc("publish_client_update", {
+    p_change_id: pcClientUpdate1,
+    p_body: "   ",
+    p_photo_paths: [],
+  });
+  check(blankBody.error !== null, "publishing an empty body is refused");
+  const moneyBody = await a.client.rpc("publish_client_update", {
+    p_change_id: pcClientUpdate1,
+    p_body: "We spent $450 on tile.",
+    p_photo_paths: [filePath],
+  });
+  check(moneyBody.error !== null, "a body that mentions money is refused without confirmation");
+  check(
+    (await changeStatus(pcClientUpdate1)) === "pending",
+    "the client update is still pending after the refused attempts",
+  );
+
+  console.log("\nReview 3 — accept all applies exactly the tier-2 changes");
+  const acceptAll = await a.client.rpc("accept_all_tier2", { p_capture_id: captureId });
+  check(acceptAll.error === null, "owner A accepts all tier-2 changes", acceptAll.error?.message);
+  const taskDone = await admin.from("tasks").select("status").eq("id", firstTaskId).single();
+  check(taskDone.data?.status === "done", "the task is done");
+  const newTaskRow = await admin
+    .from("tasks")
+    .select("id, position")
+    .eq("project_id", projectId)
+    .eq("title", "Order flashing")
+    .maybeSingle();
+  check(
+    newTaskRow.data?.position === 4,
+    "the new task was added at the end of the list",
+    `got position ${newTaskRow.data?.position}`,
+  );
+  const tier2Decided = await admin
+    .from("proposed_changes")
+    .select("status, decided_by")
+    .in("id", [pcTaskStatus, pcNewTask]);
+  check(
+    tier2Decided.data?.length === 2 &&
+      tier2Decided.data.every((r) => r.status === "accepted" && r.decided_by === a.id),
+    "both tier-2 changes are accepted by owner A",
+  );
+  check((await expenseDelta()) === 0, "accept all never touches expenses");
+  check(
+    (await changeStatus(pcClientUpdate1)) === "pending" &&
+      (await changeStatus(pcClientUpdate2)) === "pending",
+    "accept all never touches client updates",
+  );
+  const batchActivity = await admin
+    .from("activity")
+    .select("summary")
+    .eq("capture_id", captureId)
+    .eq("type", "changes_accepted");
+  check(
+    batchActivity.data?.length === 1 && batchActivity.data[0].summary === "Owner A accepted 2 changes",
+    "one activity row for the whole batch",
+    `got ${JSON.stringify(batchActivity.data)}`,
+  );
+  const acceptAllAgain = await a.client.rpc("accept_all_tier2", { p_capture_id: captureId });
+  check(acceptAllAgain.error !== null, "a second accept-all has nothing left to accept");
+
+  console.log("\nReview 4 — the expense is confirmed one at a time, with edits");
+  const decideExpense = await a.client.rpc("decide_change", {
+    p_change_id: pcExpense,
+    p_accept: true,
+    p_after: { supplier: "Home Depot", amount_cents: 45000, currency: "USD", spent_on: "2026-12-01" },
+  });
+  check(decideExpense.error === null, "owner A confirms the expense with an edited amount", decideExpense.error?.message);
+  const expenseRows = await admin
+    .from("expenses")
+    .select("amount_cents, created_by")
+    .eq("project_id", projectId)
+    .eq("amount_cents", 45000);
+  check(
+    expenseRows.data?.length === 1 && expenseRows.data[0].created_by === a.id,
+    "the expense row carries the edited amount, created by owner A",
+  );
+  check((await expenseDelta()) === 1, "exactly one expense row was added");
+  const expenseChange = await admin.from("proposed_changes").select("after").eq("id", pcExpense).single();
+  check(
+    (expenseChange.data?.after as { amount_cents?: number } | null)?.amount_cents === 45000,
+    "the edits are stored back on the change",
+  );
+  const decidedActivity = await admin
+    .from("activity")
+    .select("summary")
+    .eq("capture_id", captureId)
+    .eq("type", "change_decided");
+  check(
+    decidedActivity.data?.length === 1 &&
+      decidedActivity.data[0].summary === "Owner A confirmed an expense",
+    "the activity line names no amount and no supplier",
+    `got ${JSON.stringify(decidedActivity.data)}`,
+  );
+  const decideTwice = await a.client.rpc("decide_change", { p_change_id: pcExpense, p_accept: false });
+  check(decideTwice.error !== null, "a decided change can't be decided again");
+  check((await changeStatus(pcExpense)) === "accepted", "its status didn't move");
+  check((await expenseDelta()) === 1, "and no second expense row appeared");
+
+  console.log("\nReview 5 — publishing goes through once the money is confirmed");
+  const published = await a.client.rpc("publish_client_update", {
+    p_change_id: pcClientUpdate1,
+    p_body: "We spent $450 on tile.",
+    p_photo_paths: [filePath],
+    p_confirm_money: true,
+  });
+  check(published.error === null, "owner A publishes with the money confirmed", published.error?.message);
+  const updateRows = await admin
+    .from("client_updates")
+    .select("body, photo_paths, published_by")
+    .eq("organization_id", orgA);
+  check(
+    updateRows.data?.length === 1 &&
+      updateRows.data[0].published_by === a.id &&
+      JSON.stringify(updateRows.data[0].photo_paths) === JSON.stringify([filePath]),
+    "the client update row holds the body, the photo and the publisher",
+  );
+  check((await changeStatus(pcClientUpdate1)) === "accepted", "the draft's change is accepted");
+  const publishActivity = await admin
+    .from("activity")
+    .select("summary, visibility")
+    .eq("capture_id", captureId)
+    .eq("type", "client_update_published");
+  check(
+    publishActivity.data?.length === 1 &&
+      publishActivity.data[0].visibility === "client" &&
+      publishActivity.data[0].summary === "Owner A published a client update",
+    "one client-visible activity row, with no client text in it",
+    `got ${JSON.stringify(publishActivity.data)}`,
+  );
+  const publishTwice = await a.client.rpc("publish_client_update", {
+    p_change_id: pcClientUpdate1,
+    p_body: "again",
+    p_photo_paths: [],
+  });
+  check(publishTwice.error !== null, "publishing the same draft twice is refused");
+
+  console.log('\nReview 6 — "Don\'t send" rejects the second draft');
+  const dontSend = await a.client.rpc("decide_change", {
+    p_change_id: pcClientUpdate2,
+    p_accept: false,
+  });
+  check(dontSend.error === null, "rejecting a client update works", dontSend.error?.message);
+  check((await changeStatus(pcClientUpdate2)) === "rejected", "it is rejected");
+
+  console.log("\nReview 7 — client updates and activity from the crew's side");
+  const aReadsUpdates = await a.client.from("client_updates").select("id").eq("organization_id", orgA);
+  check(aReadsUpdates.data?.length === 1, "owner A reads the client update", aReadsUpdates.error?.message);
+  for (const [label, user] of [
+    ["crew C", c],
+    ["crew D", d],
+    ["owner B", b],
+  ] as const) {
+    const res = await user.client.from("client_updates").select("id").eq("organization_id", orgA);
+    check(
+      !res.error && (res.data ?? []).length === 0,
+      `${label} reads 0 rows from client_updates`,
+      res.error?.message ?? `got ${res.data?.length} row(s)`,
+    );
+  }
+  const crewUpdateIns = await c.client.from("client_updates").insert({
+    organization_id: orgA,
+    project_id: projectId,
+    body: "sneaky",
+  });
+  check(crewUpdateIns.error !== null, "crew C cannot insert a client update");
+  const crewFeed = await c.client.from("activity").select("summary").eq("project_id", projectId);
+  check(
+    !crewFeed.error && (crewFeed.data ?? []).length >= 3,
+    "crew C reads the team activity feed",
+    crewFeed.error?.message,
+  );
+  const leaked = (crewFeed.data ?? []).some(
+    (r) =>
+      r.summary.includes("450") ||
+      r.summary.includes("Home Depot") ||
+      r.summary.includes("We spent"),
+  );
+  check(!leaked, "no activity summary leaks amounts, suppliers or client text");
+
+  console.log("\nReview 7b — direct writes are refused even for the owner");
+  const directDecide = await a.client
+    .from("proposed_changes")
+    .update({ status: "accepted", decided_by: a.id, decided_at: new Date().toISOString() })
+    .eq("id", pcClientUpdate2)
+    .select("id");
+  check(
+    directDecide.error !== null,
+    "the owner's direct update of a change is refused by the guard trigger",
+  );
+  check((await changeStatus(pcClientUpdate2)) === "rejected", "the rejected change didn't move");
+  const directPublish = await a.client.from("client_updates").insert({
+    organization_id: orgA,
+    project_id: projectId,
+    capture_id: captureId,
+    body: "straight to the table",
+    published_by: a.id,
+  });
+  check(
+    directPublish.error !== null,
+    "the owner's direct client update insert is refused by the guard trigger",
+  );
+
+  console.log("\nReview 8 — final tally: 3 of the 4 core changes applied");
+  const census = await admin
+    .from("proposed_changes")
+    .select("id, status")
+    .eq("capture_id", captureId);
+  const statusOf = (id: string) => census.data?.find((r) => r.id === id)?.status;
+  check(
+    statusOf(pcTaskStatus) === "accepted" &&
+      statusOf(pcNewTask) === "accepted" &&
+      statusOf(pcExpense) === "accepted" &&
+      statusOf(pcClientUpdate1) === "accepted" &&
+      statusOf(pcClientUpdate2) === "rejected",
+    "the five changes ended in the right states",
+    `got ${JSON.stringify(census.data)}`,
+  );
+  check((await expenseDelta()) === 1, "exactly the confirmed expense applied");
 }
 
 async function cleanUp() {

@@ -7,12 +7,20 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
+import { useActivity } from "@/hooks/use-activity";
 import { useAuth } from "@/hooks/use-auth";
 import { useCaptures, type CaptureListItem } from "@/hooks/use-captures";
+import { expenseTotals, useExpenses } from "@/hooks/use-expenses";
 import { addTask, canEditJobs, setTaskDone, useJob } from "@/hooks/use-jobs";
 import { useTeam } from "@/hooks/use-team";
 import { friendlyRpcError } from "@/lib/auth-errors";
-import { formatDate, formatDateTime, formatPhone, telHref } from "@/lib/format";
+import {
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  formatPhone,
+  telHref,
+} from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const CARD_LABEL_CLASS =
@@ -255,7 +263,162 @@ export default function JobDetail() {
         <h2 className={cn(CARD_LABEL_CLASS, "mb-2")}>Updates</h2>
         <UpdatesList jobId={job.id} organizationId={job.organizationId} />
       </section>
+
+      {/* Money is owner/office only; crew never see this section and RLS
+          would return them nothing anyway. */}
+      {canEdit && <ExpensesSection jobId={job.id} />}
+
+      <section className="mt-6">
+        <h2 className={cn(CARD_LABEL_CLASS, "mb-2")}>Activity</h2>
+        <ActivityFeed jobId={job.id} organizationId={job.organizationId} />
+      </section>
     </div>
+  );
+}
+
+// The job's spend so far, totalled per currency so nothing gets mixed.
+function ExpensesSection({ jobId }: { jobId: string }) {
+  const expensesQuery = useExpenses(jobId);
+  const expenses = expensesQuery.data ?? [];
+  const totals = expenseTotals(expenses);
+
+  return (
+    <section className="mt-6">
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <h2 className={CARD_LABEL_CLASS}>Expenses</h2>
+        {totals.length > 0 && (
+          <span className="text-sm font-semibold tabular-nums text-foreground">
+            {totals
+              .map((total) => formatMoney(total.cents, total.currency))
+              .join(" · ")}
+          </span>
+        )}
+      </div>
+      {expensesQuery.isPending && (
+        <div className="rounded-2xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
+          Loading expenses…
+        </div>
+      )}
+      {expensesQuery.isError && (
+        <div className="rounded-2xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
+          Couldn't load expenses — check your connection.
+        </div>
+      )}
+      {expensesQuery.data !== undefined &&
+        (expenses.length === 0 ? (
+          <div className="rounded-2xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
+            No expenses on this job yet — confirmed receipts land here.
+          </div>
+        ) : (
+          <ul className="divide-y overflow-hidden rounded-2xl border bg-card">
+            {expenses.map((expense) => (
+              <li
+                key={expense.id}
+                className="flex items-center gap-3 px-3.5 py-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-foreground">
+                    {expense.supplier ?? "Receipt"}
+                  </p>
+                  {expense.spentOn !== null && (
+                    <p className="text-xs text-muted-foreground">
+                      {formatDate(expense.spentOn)}
+                    </p>
+                  )}
+                </div>
+                <p className="shrink-0 text-sm font-bold tabular-nums text-foreground">
+                  {formatMoney(expense.amountCents, expense.currency)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        ))}
+    </section>
+  );
+}
+
+// The job's timeline, newest first. The hook keeps crew to team items; owner
+// and office also see what went out to the client.
+function ActivityFeed({
+  jobId,
+  organizationId,
+}: {
+  jobId: string;
+  organizationId: string;
+}) {
+  const activityQuery = useActivity(jobId);
+  const teamQuery = useTeam(organizationId);
+
+  if (activityQuery.isPending) {
+    return (
+      <div className="rounded-2xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
+        Loading activity…
+      </div>
+    );
+  }
+
+  if (activityQuery.isError) {
+    return (
+      <div className="rounded-2xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
+        Couldn't load the activity feed — check your connection.
+      </div>
+    );
+  }
+
+  const items = activityQuery.data;
+  if (items.length === 0) {
+    return (
+      <div className="rounded-2xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
+        Nothing has happened on this job yet.
+      </div>
+    );
+  }
+
+  const names = new Map(
+    (teamQuery.data ?? []).map((member) => [
+      member.userId,
+      member.fullName ?? member.email ?? "Teammate",
+    ]),
+  );
+
+  return (
+    <ol className="space-y-3">
+      {items.map((item) => {
+        const name =
+          item.actorId === null
+            ? "Teammate"
+            : (names.get(item.actorId) ?? "Teammate");
+        return (
+          <li key={item.id} className="rounded-2xl border bg-card p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-bold text-secondary-foreground">
+                  {name
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((word) => word.charAt(0).toUpperCase())
+                    .join("") || "?"}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-foreground">
+                    {item.summary}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {formatDateTime(item.createdAt)}
+                  </p>
+                </div>
+              </div>
+              {item.visibility === "client" && (
+                <span className="inline-flex shrink-0 items-center rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800">
+                  Client
+                </span>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

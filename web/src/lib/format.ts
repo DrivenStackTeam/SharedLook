@@ -29,6 +29,35 @@ export function formatDateTime(isoTimestamp: string): string {
   });
 }
 
+// Cents -> "$428.00". The currency code comes off the row itself (USD by
+// default), so nothing here hard-codes a symbol.
+export function formatMoney(cents: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+    }).format(cents / 100);
+  } catch {
+    // An unknown currency code: show the number with the code as stored.
+    return `${(cents / 100).toFixed(2)} ${currency}`;
+  }
+}
+
+// "USD" -> "$", "GBP" -> "£". Labels the expense amount input with the
+// change's own currency instead of a hard-coded dollar sign.
+export function currencySymbol(currency: string): string {
+  try {
+    const parts = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+      currencyDisplay: "narrowSymbol",
+    }).formatToParts(0);
+    return parts.find((part) => part.type === "currency")?.value ?? currency;
+  } catch {
+    return currency;
+  }
+}
+
 // "+15551234567" -> "(555) 123-4567". Phones are stored as E.164; anything
 // else is shown as it was stored.
 export function formatPhone(phone: string): string {

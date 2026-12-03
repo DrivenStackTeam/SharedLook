@@ -2,7 +2,7 @@
 // Everything here is a pure function — no clients, no I/O — so the rules
 // are directly unit-testable.
 
-import type { Json, OrganizeResult } from "@sharedlook/shared";
+import { CONTAINS_MONEY, type Json, type OrganizeResult } from "@sharedlook/shared";
 
 export type ProposedChangeType =
   | "task_status"
@@ -53,13 +53,10 @@ export function dropClientUpdateForInternal(
   return { ...result, client_update: null };
 }
 
-// A currency amount in homeowner text: "$450", "£1,200.50", "450 dollars".
-// Flagged for the owner, never silently changed.
-const MONEY =
-  /[$£€]\s?\d|\b\d[\d,]*(?:\.\d{1,2})?\s?(?:dollars?|bucks|usd)\b/i;
-
+// A currency amount in homeowner text: flagged for the owner, never silently
+// changed. The pattern lives in shared/ so web's live warning matches.
 export function moneyFlags(clientUpdate: string | null): string[] {
-  return clientUpdate !== null && MONEY.test(clientUpdate)
+  return clientUpdate !== null && CONTAINS_MONEY.test(clientUpdate)
     ? ["contains_money"]
     : [];
 }

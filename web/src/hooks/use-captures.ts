@@ -168,4 +168,7 @@ export async function submitCapture(captureId: string): Promise<void> {
     if (!(error instanceof ApiError && error.status === 409)) throw error;
   }
   await queryClient.invalidateQueries({ queryKey: ["captures"] });
+  // Wakes the review badge, whose polling only runs while something is
+  // processing — which this capture now is.
+  await queryClient.invalidateQueries({ queryKey: ["review"] });
 }

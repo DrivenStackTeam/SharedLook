@@ -8,10 +8,12 @@ import JobNew from "@/pages/JobNew";
 import Login from "@/pages/Login";
 import Me from "@/pages/Me";
 import OnboardingCompany from "@/pages/OnboardingCompany";
+import Review from "@/pages/Review";
+import ReviewCapture from "@/pages/ReviewCapture";
 import SetPassword from "@/pages/SetPassword";
 import SignUp from "@/pages/SignUp";
 import Team from "@/pages/Team";
-import { Guard } from "@/routes/guards";
+import { Guard, RoleGuard } from "@/routes/guards";
 
 export default function App() {
   return (
@@ -59,6 +61,23 @@ export default function App() {
         <Route path="/jobs/new" element={<JobNew />} />
         <Route path="/jobs/:id" element={<JobDetail />} />
         <Route path="/jobs/:id/capture" element={<Capture />} />
+        {/* Crew get no review route at all. */}
+        <Route
+          path="/review"
+          element={
+            <RoleGuard>
+              <Review />
+            </RoleGuard>
+          }
+        />
+        <Route
+          path="/review/:captureId"
+          element={
+            <RoleGuard>
+              <ReviewCapture />
+            </RoleGuard>
+          }
+        />
         <Route path="/team" element={<Team />} />
         <Route path="/me" element={<Me />} />
       </Route>

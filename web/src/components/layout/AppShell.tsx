@@ -1,17 +1,42 @@
-import { Briefcase, LogOut, UserRound, Users } from "lucide-react";
+import {
+  Briefcase,
+  ClipboardCheck,
+  LogOut,
+  UserRound,
+  Users,
+} from "lucide-react";
 import { NavLink, Outlet } from "react-router";
 
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
+import { canEditJobs } from "@/hooks/use-jobs";
+import { useReviewCount } from "@/hooks/use-review";
 import { APP_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
 
-const NAV_ITEMS = [
-  { to: "/jobs", label: "Jobs", icon: Briefcase },
-  { to: "/team", label: "Team", icon: Users },
-];
+interface NavItem {
+  to: string;
+  label: string;
+  icon: typeof Briefcase;
+}
 
-const PHONE_TABS = [...NAV_ITEMS, { to: "/me", label: "Me", icon: UserRound }];
+// Crew get no Review entry at all — the route guard backs this up.
+function useNavItems(): NavItem[] {
+  const { membership } = useAuth();
+  const items: NavItem[] = [{ to: "/jobs", label: "Jobs", icon: Briefcase }];
+  if (canEditJobs(membership?.role)) {
+    items.push({ to: "/review", label: "Review", icon: ClipboardCheck });
+  }
+  items.push({ to: "/team", label: "Team", icon: Users });
+  return items;
+}
+
+// How many captures are waiting for a decision. The hook polls only while a
+// capture is still processing; otherwise decisions and submits refresh it.
+function useReviewBadge(): number {
+  const { data } = useReviewCount();
+  return data?.captures ?? 0;
+}
 
 function initialsOf(name: string): string {
   const initials = name
@@ -26,6 +51,8 @@ function initialsOf(name: string): string {
 // Desktop navigation, hidden on phones.
 function Sidebar() {
   const { membership, signOut } = useAuth();
+  const navItems = useNavItems();
+  const reviewCount = useReviewBadge();
   const orgName = membership?.organizationName ?? "";
 
   return (
@@ -40,7 +67,7 @@ function Sidebar() {
         </div>
       </div>
       <nav className="flex-1 overflow-y-auto px-2.5 py-3">
-        {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+        {navItems.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
             to={to}
@@ -55,6 +82,11 @@ function Sidebar() {
           >
             <Icon className="size-4" />
             {label}
+            {to === "/review" && reviewCount > 0 && (
+              <span className="ml-auto flex size-5 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground">
+                {reviewCount}
+              </span>
+            )}
           </NavLink>
         ))}
       </nav>
@@ -80,9 +112,22 @@ function Sidebar() {
 
 // Phone navigation, hidden at desktop width.
 function BottomNav() {
+  const navItems = useNavItems();
+  const reviewCount = useReviewBadge();
+  const tabs: NavItem[] = [
+    ...navItems,
+    { to: "/me", label: "Me", icon: UserRound },
+  ];
+
   return (
-    <nav className="grid shrink-0 grid-cols-3 border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden">
-      {PHONE_TABS.map(({ to, label, icon: Icon }) => (
+    <nav
+      className={cn(
+        "grid shrink-0 border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden",
+        // Literal class names: Tailwind can't build them from a variable.
+        tabs.length === 4 ? "grid-cols-4" : "grid-cols-3",
+      )}
+    >
+      {tabs.map(({ to, label, icon: Icon }) => (
         <NavLink
           key={to}
           to={to}
@@ -93,7 +138,14 @@ function BottomNav() {
             )
           }
         >
-          <Icon className="size-6" />
+          <span className="relative">
+            <Icon className="size-6" />
+            {to === "/review" && reviewCount > 0 && (
+              <span className="absolute -top-1 -right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+                {reviewCount}
+              </span>
+            )}
+          </span>
           <span className="text-[11px] font-medium">{label}</span>
         </NavLink>
       ))}

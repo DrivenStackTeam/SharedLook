@@ -104,5 +104,7 @@ export {
   type OrganizeResult,
 } from "./organize";
 
+export { CONTAINS_MONEY } from "./money";
+
 // Generated from the live schema by `npm run db:types` at the repo root.
 export type * from "./database.types";
