@@ -5,11 +5,22 @@
 import path from "node:path";
 import { toFile } from "openai";
 
+import type { JobContext } from "./context";
 import type { AiRunRecord, CaptureRow, ProcessingDeps } from "./deps";
+
+// The hint that rides along with the audio: the job's name and task titles
+// nudge the model toward trade words it would otherwise mishear. Shared by
+// processing and the preview endpoint so both transcribe the same way.
+export function transcriptionHint(
+  context: Pick<JobContext, "jobName" | "openTasks">,
+): string {
+  const taskTitles = context.openTasks.map((task) => task.title).join(", ");
+  return `Job: ${context.jobName}. Tasks: ${taskTitles}`;
+}
 
 export async function transcribe(
   deps: Pick<ProcessingDeps, "supabase" | "openai" | "config" | "recordAiRun">,
-  capture: CaptureRow,
+  capture: Pick<CaptureRow, "id" | "organization_id" | "transcript">,
   contextPrompt: string,
 ): Promise<string | null> {
   // A retry reuses the transcript an earlier attempt already paid for.

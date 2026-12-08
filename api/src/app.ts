@@ -6,7 +6,7 @@ import express, {
   type Response,
 } from "express";
 
-import { capturesRouter } from "./captures";
+import { capturesRouter, type CaptureAiDeps } from "./captures";
 import { publicRouter } from "./public";
 import type { AdminClient } from "./supabase";
 import { teammatesRouter } from "./teammates";
@@ -15,10 +15,14 @@ export function createApp({
   webOrigin,
   supabase,
   onCaptureSubmitted,
+  ai,
 }: {
   webOrigin: string;
   supabase: AdminClient;
   onCaptureSubmitted?: (captureId: string) => void;
+  // index.ts always passes the real clients; tests that never hit the
+  // transcribe route may omit it and get the no-key behavior.
+  ai?: CaptureAiDeps;
 }) {
   const app = express();
 
@@ -34,7 +38,7 @@ export function createApp({
   });
 
   app.use(teammatesRouter(supabase));
-  app.use(capturesRouter(supabase, onCaptureSubmitted));
+  app.use(capturesRouter(supabase, onCaptureSubmitted, ai));
   app.use(publicRouter(supabase));
 
   // Express's own fallback answers with an HTML error page; the web app

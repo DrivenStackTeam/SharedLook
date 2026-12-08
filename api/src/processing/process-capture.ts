@@ -9,7 +9,7 @@ import type { CaptureRow, ProcessingDeps } from "./deps";
 import { loadImages } from "./images";
 import { organize } from "./organize";
 import { save } from "./save";
-import { transcribe } from "./transcribe";
+import { transcribe, transcriptionHint } from "./transcribe";
 
 // What the crew (and owner) see on a failed capture. The real reason lives
 // in ai_runs.error, which only owner and office can read.
@@ -30,12 +30,7 @@ export async function analyzeCapture(
 ): Promise<AnalyzeOutcome> {
   const context = await loadContext(deps, capture);
 
-  const taskTitles = context.openTasks.map((task) => task.title).join(", ");
-  const transcript = await transcribe(
-    deps,
-    capture,
-    `Job: ${context.jobName}. Tasks: ${taskTitles}`,
-  );
+  const transcript = await transcribe(deps, capture, transcriptionHint(context));
   if (
     transcript !== null &&
     transcript !== capture.transcript &&

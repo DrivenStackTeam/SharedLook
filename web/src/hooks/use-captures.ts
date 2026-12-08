@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { ApiError, apiPost } from "@/lib/api";
+import { ApiError, apiDelete, apiPost } from "@/lib/api";
 import { queryClient } from "@/lib/query-client";
 import { supabase } from "@/lib/supabase";
 
@@ -222,11 +222,37 @@ export async function uploadCaptureItem(
   }
 }
 
+// Asks the API to transcribe the capture's just-uploaded recording so the
+// crew can read and fix the words before sending. null: transcription isn't
+// available (no key configured) — the phone offers typing instead.
+export function transcribeCapture(
+  captureId: string,
+): Promise<{ transcript: string | null }> {
+  return apiPost<{ transcript: string | null }>(
+    `/captures/${captureId}/transcribe`,
+    {},
+  );
+}
+
+// Removes the capture's recording, its file and its transcript — the server
+// half of deleting or re-recording a voice note.
+export async function deleteCaptureAudio(captureId: string): Promise<void> {
+  await apiDelete<unknown>(`/captures/${captureId}/audio`);
+}
+
 // A 409 here means a previous attempt already submitted this capture — the
 // phone just never heard the answer. That's success, not an error.
-export async function submitCapture(captureId: string): Promise<void> {
+// The corrected transcript rides along: the browser can't write
+// captures.transcript itself, so the API saves it before the flip.
+export async function submitCapture(
+  captureId: string,
+  transcript?: string,
+): Promise<void> {
   try {
-    await apiPost<unknown>(`/captures/${captureId}/submit`, {});
+    await apiPost<unknown>(
+      `/captures/${captureId}/submit`,
+      transcript === undefined ? {} : { transcript },
+    );
   } catch (error) {
     if (!(error instanceof ApiError && error.status === 409)) throw error;
   }

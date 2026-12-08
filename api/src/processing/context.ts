@@ -43,7 +43,10 @@ export function todayInTimezone(
 
 export async function loadContext(
   deps: Pick<ProcessingDeps, "supabase">,
-  capture: CaptureRow,
+  capture: Pick<
+    CaptureRow,
+    "project_id" | "audience" | "client_timezone" | "submitted_at"
+  >,
 ): Promise<JobContext> {
   const project = await deps.supabase
     .from("projects")

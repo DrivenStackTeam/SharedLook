@@ -5,12 +5,13 @@ import {
   ImagePlus,
   Mic,
   ReceiptText,
+  RotateCcw,
   Send,
   Square,
   Trash2,
   X,
 } from "lucide-react";
-import { useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { Button } from "@/components/ui/button";
@@ -18,8 +19,10 @@ import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/use-auth";
 import {
+  deleteCaptureAudio,
   ensureDraftCapture,
   submitCapture,
+  transcribeCapture,
   uploadCaptureItem,
   type CaptureUpload,
 } from "@/hooks/use-captures";
@@ -39,11 +42,23 @@ const SECTION_LABEL_CLASS =
 
 const MAX_PHOTOS = 5;
 
+const TRANSCRIBE_UNAVAILABLE =
+  "We couldn't transcribe the voice note — you can type it instead.";
+
 interface PickedImage {
   localId: string;
   blob: Blob;
   previewUrl: string;
 }
+
+// The preview around a recording: uploading + transcribing ("working"), the
+// editable box ("ready"), or a plain message ("failed") — sending still
+// works then, and processing transcribes on the server instead.
+type TranscriptionState =
+  | { status: "none" }
+  | { status: "working" }
+  | { status: "ready" }
+  | { status: "failed"; message: string };
 
 function BackLink({ to }: { to: string }) {
   return (
@@ -94,6 +109,18 @@ export default function Capture() {
   const [progress, setProgress] = useState(0);
   const [phase, setPhase] = useState("");
 
+  const [transcription, setTranscription] = useState<TranscriptionState>({
+    status: "none",
+  });
+  // The editable box and the raw text it started from — kept apart so a
+  // "throw away your edits?" confirm only appears when they differ.
+  const [transcriptText, setTranscriptText] = useState("");
+  const [rawTranscript, setRawTranscript] = useState<string | null>(null);
+  const [confirmingAudio, setConfirmingAudio] = useState<
+    "rerecord" | "delete" | null
+  >(null);
+  const [audioError, setAudioError] = useState<string | null>(null);
+
   // Made once when the screen opens. Together with the unique
   // idempotency_key column and the remembered capture id, this is what makes
   // a second capture impossible, however many times Send is tapped.
@@ -101,6 +128,11 @@ export default function Capture() {
   const captureIdRef = useRef<string | null>(null);
   // Filenames that finished uploading, so "Try again" skips them.
   const uploadedRef = useRef(new Set<string>());
+  // A fresh name per recording (voice-<uuid>.<ext>), so a re-record can
+  // never collide with the old file in storage.
+  const audioFilenameRef = useRef<string | null>(null);
+  // Which recorded blob the preview pipeline already handled.
+  const transcribedBlobRef = useRef<Blob | null>(null);
 
   const voiceEnabled = config.voiceEnabled && isRecordingSupported();
   const recState = recorder.state;
@@ -108,6 +140,83 @@ export default function Capture() {
   // Once an attempt has started, the files are part of a capture in the
   // database — adding or removing them here would lie about what was sent.
   const mediaLocked = attempted || sending;
+
+  // The preview pipeline, once per recording: save the draft, upload the
+  // audio, ask the API to transcribe it, and open the editable box. On any
+  // failure the recording stays attached; Send works like before, and
+  // processing transcribes on the server (the stored transcript is null).
+  useEffect(() => {
+    const job = jobQuery.data;
+    if (recState.status !== "recorded") return;
+    if (transcribedBlobRef.current === recState.blob) return;
+    if (job === undefined || job === null || membership === null) return;
+    transcribedBlobRef.current = recState.blob;
+
+    // MediaRecorder reports types like "audio/webm;codecs=opus"; the
+    // storage bucket and the API both want the plain type.
+    const contentType =
+      (recState.mimeType.split(";")[0] ?? "").trim() || "audio/webm";
+    const filename = `voice-${crypto.randomUUID()}.${audioExtension(contentType)}`;
+    audioFilenameRef.current = filename;
+
+    const trimmedNote = note.trim();
+    void (async () => {
+      setTranscription({ status: "working" });
+      setTranscriptText("");
+      setRawTranscript(null);
+      setConfirmingAudio(null);
+      setAudioError(null);
+      try {
+        const captureId = await ensureDraftCapture(
+          {
+            organizationId: membership.organizationId,
+            projectId: job.id,
+            audience,
+            noteText: trimmedNote === "" ? null : trimmedNote,
+            idempotencyKey: idempotencyKeyRef.current,
+          },
+          captureIdRef.current,
+        );
+        captureIdRef.current = captureId;
+
+        await uploadCaptureItem(
+          {
+            organizationId: membership.organizationId,
+            projectId: job.id,
+            captureId,
+          },
+          {
+            kind: "audio",
+            blob: recState.blob,
+            contentType,
+            filename,
+            durationSeconds: recState.durationSeconds,
+            position: 0,
+          },
+        );
+        uploadedRef.current.add(filename);
+
+        const { transcript } = await transcribeCapture(captureId);
+        if (audioFilenameRef.current !== filename) return;
+        if (transcript === null) {
+          setTranscription({ status: "failed", message: TRANSCRIBE_UNAVAILABLE });
+          return;
+        }
+        setTranscriptText(transcript);
+        setRawTranscript(transcript);
+        setTranscription({ status: "ready" });
+      } catch (caught) {
+        if (audioFilenameRef.current !== filename) return;
+        setTranscription({
+          status: "failed",
+          message:
+            caught instanceof ApiError
+              ? caught.message
+              : friendlyRpcError(caught),
+        });
+      }
+    })();
+  }, [recState, jobQuery.data, membership, audience, note]);
 
   const backTo = id === undefined ? "/projects" : `/projects/${id}`;
 
@@ -154,25 +263,40 @@ export default function Capture() {
     );
   }
 
+  const transcribing = transcription.status === "working";
+  // With the box open, Send needs words in it, whatever else is attached:
+  // what's in the box is exactly what gets sent, never a silent fallback to
+  // the raw transcript the crew member cleared.
+  const transcriptMissing =
+    recState.status === "recorded" &&
+    transcription.status === "ready" &&
+    transcriptText.trim() === "";
+  const transcriptEdited =
+    transcription.status === "ready" &&
+    rawTranscript !== null &&
+    transcriptText !== rawTranscript;
+
   const hasContent =
     note.trim() !== "" ||
     recState.status === "recorded" ||
     photos.length > 0 ||
     receipt !== null;
-  const canSend = hasContent && !sending && !recording;
+  const canSend =
+    hasContent && !sending && !recording && !transcribing && !transcriptMissing;
 
   function buildUploads(): CaptureUpload[] {
     const uploads: CaptureUpload[] = [];
     if (recState.status === "recorded") {
-      // MediaRecorder reports types like "audio/webm;codecs=opus"; the
-      // storage bucket and Phase 4 both want the plain type.
       const contentType =
         (recState.mimeType.split(";")[0] ?? "").trim() || "audio/webm";
       uploads.push({
         kind: "audio",
         blob: recState.blob,
         contentType,
-        filename: `voice.${audioExtension(contentType)}`,
+        // The preview pipeline named and usually already uploaded this
+        // file; Send only re-uploads it when that upload failed.
+        filename:
+          audioFilenameRef.current ?? `voice.${audioExtension(contentType)}`,
         durationSeconds: recState.durationSeconds,
         position: 0,
       });
@@ -246,7 +370,12 @@ export default function Capture() {
       }
 
       showStep("Sending…");
-      await submitCapture(captureId);
+      await submitCapture(
+        captureId,
+        recState.status === "recorded" && transcription.status === "ready"
+          ? transcriptText.trim()
+          : undefined,
+      );
       setProgress(100);
       await navigate(`/projects/${job.id}`);
     } catch (caught) {
@@ -257,6 +386,51 @@ export default function Capture() {
       );
       setSending(false);
     }
+  }
+
+  // The server half of deleting or re-recording: the audio row, its file
+  // and the transcript all go. Local state follows only when that worked —
+  // otherwise stale audio would ride along with the next Send.
+  async function removeRecording(): Promise<boolean> {
+    setConfirmingAudio(null);
+    setAudioError(null);
+    if (captureIdRef.current !== null) {
+      try {
+        await deleteCaptureAudio(captureIdRef.current);
+      } catch (caught) {
+        setAudioError(
+          caught instanceof ApiError
+            ? caught.message
+            : friendlyRpcError(caught),
+        );
+        return false;
+      }
+    }
+    if (audioFilenameRef.current !== null) {
+      uploadedRef.current.delete(audioFilenameRef.current);
+      audioFilenameRef.current = null;
+    }
+    setTranscription({ status: "none" });
+    setTranscriptText("");
+    setRawTranscript(null);
+    recorder.discard();
+    return true;
+  }
+
+  async function handleRerecord(): Promise<void> {
+    if (await removeRecording()) {
+      await recorder.start();
+    }
+  }
+
+  function requestRerecord(): void {
+    if (transcriptEdited) setConfirmingAudio("rerecord");
+    else void handleRerecord();
+  }
+
+  function requestDeleteRecording(): void {
+    if (transcriptEdited) setConfirmingAudio("delete");
+    else void removeRecording();
   }
 
   async function handlePickPhotos(event: ChangeEvent<HTMLInputElement>) {
@@ -406,29 +580,121 @@ export default function Capture() {
               )}
             </>
           ) : (
-            <div className="w-full rounded-2xl border bg-card p-3.5">
-              <div className="flex items-center gap-2.5">
-                <div className="flex size-9 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400">
-                  <Check className="size-5" aria-hidden="true" />
+            <div className="w-full">
+              <div className="rounded-2xl border bg-card p-3.5">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex size-9 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400">
+                    <Check className="size-5" aria-hidden="true" />
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-sm font-semibold text-foreground">
+                      Voice note recorded ·{" "}
+                      {formatClock(recState.durationSeconds)}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {transcribing ? "Transcribing…" : "Ready to send"}
+                    </p>
+                  </div>
+                  {!mediaLocked && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={requestRerecord}
+                        disabled={transcribing}
+                        aria-label="Record again"
+                        className="flex size-11 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary disabled:opacity-50"
+                      >
+                        <RotateCcw className="size-5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={requestDeleteRecording}
+                        disabled={transcribing}
+                        aria-label="Delete recording"
+                        className="flex size-11 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary disabled:opacity-50"
+                      >
+                        <Trash2 className="size-5" aria-hidden="true" />
+                      </button>
+                    </>
+                  )}
                 </div>
-                <div className="flex-1">
-                  <p className="text-sm font-semibold text-foreground">
-                    Voice note recorded · {formatClock(recState.durationSeconds)}
-                  </p>
-                  <p className="text-xs text-muted-foreground">Ready to send</p>
-                </div>
-                {!mediaLocked && (
-                  <button
-                    type="button"
-                    onClick={() => recorder.discard()}
-                    aria-label="Delete recording"
-                    className="flex size-11 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary"
+                <audio controls src={recState.url} className="mt-3 w-full" />
+                {confirmingAudio !== null && (
+                  <div className="mt-3 rounded-xl bg-secondary p-3">
+                    <p className="text-sm font-medium text-foreground">
+                      {confirmingAudio === "rerecord"
+                        ? "Record again? This replaces the recording and the text you fixed."
+                        : "Delete the recording? The text you fixed goes with it."}
+                    </p>
+                    <div className="mt-2 flex gap-2">
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        className="rounded-full"
+                        onClick={() =>
+                          confirmingAudio === "rerecord"
+                            ? void handleRerecord()
+                            : void removeRecording()
+                        }
+                      >
+                        {confirmingAudio === "rerecord"
+                          ? "Record again"
+                          : "Delete"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="rounded-full"
+                        onClick={() => setConfirmingAudio(null)}
+                      >
+                        Keep it
+                      </Button>
+                    </div>
+                  </div>
+                )}
+                {audioError !== null && (
+                  <p
+                    role="alert"
+                    className="mt-2 text-sm font-medium text-destructive"
                   >
-                    <Trash2 className="size-5" aria-hidden="true" />
-                  </button>
+                    {audioError}
+                  </p>
+                )}
+                {transcription.status === "failed" && (
+                  <p
+                    role="alert"
+                    className="mt-2 text-sm font-medium text-destructive"
+                  >
+                    {transcription.message}
+                  </p>
                 )}
               </div>
-              <audio controls src={recState.url} className="mt-3 w-full" />
+
+              {transcription.status === "ready" && (
+                <div className="mt-3">
+                  <label
+                    htmlFor="capture-transcript"
+                    className="text-sm font-medium text-foreground"
+                  >
+                    Check what we heard. Fix anything that's wrong.
+                  </label>
+                  <Textarea
+                    id="capture-transcript"
+                    rows={4}
+                    value={transcriptText}
+                    onChange={(event) => setTranscriptText(event.target.value)}
+                    className="mt-2"
+                  />
+                  {transcriptMissing && (
+                    <p
+                      role="alert"
+                      className="mt-1.5 text-sm font-medium text-destructive"
+                    >
+                      Type what you said, or delete the recording.
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

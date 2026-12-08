@@ -100,6 +100,22 @@ export const teammateCreatedSchema = z.object({
 export type TeammateCreated = z.infer<typeof teammateCreatedSchema>;
 
 // ---------------------------------------------------------------------------
+// Capture submit (POST /captures/:id/submit)
+
+// The corrected transcript from the preview box. The API is the authority:
+// it saves the text only when the capture really has a recording, and never
+// an empty string. 5,000 characters is roomy for a 3-minute voice note.
+export const submitCaptureBodySchema = z.object({
+  transcript: z
+    .string()
+    .trim()
+    .max(5000, "The transcript is too long — shorten it and send again.")
+    .optional(),
+});
+
+export type SubmitCaptureBody = z.infer<typeof submitCaptureBodySchema>;
+
+// ---------------------------------------------------------------------------
 // Homeowner page (GET/POST /public/c/:token)
 
 // What the homeowner types into the reply box. The API is the authority; the

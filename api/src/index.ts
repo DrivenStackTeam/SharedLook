@@ -15,6 +15,8 @@ const app = createApp({
   // Fire-and-forget: processCapture never rejects, and the phone is already
   // polling the capture's status.
   onCaptureSubmitted: (captureId) => void processCapture(deps, captureId),
+  // The transcribe-preview endpoint shares the processing clients.
+  ai: deps,
 });
 
 app.listen(config.port, () => {
