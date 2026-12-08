@@ -198,6 +198,7 @@ export type Database = {
       captures: {
         Row: {
           attempts: number
+          attention: string | null
           audience: string
           author_id: string | null
           client_timezone: string | null
@@ -209,6 +210,8 @@ export type Database = {
           organization_id: string
           processing_started_at: string | null
           project_id: string
+          reviewed_at: string | null
+          reviewed_by: string | null
           status: string
           submitted_at: string | null
           summary: string | null
@@ -217,6 +220,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           attempts?: number
+          attention?: string | null
           audience?: string
           author_id?: string | null
           client_timezone?: string | null
@@ -228,6 +232,8 @@ export type Database = {
           organization_id: string
           processing_started_at?: string | null
           project_id: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           status?: string
           submitted_at?: string | null
           summary?: string | null
@@ -235,6 +241,7 @@ export type Database = {
         }
         Update: {
           attempts?: number
+          attention?: string | null
           audience?: string
           author_id?: string | null
           client_timezone?: string | null
@@ -246,6 +253,8 @@ export type Database = {
           organization_id?: string
           processing_started_at?: string | null
           project_id?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           status?: string
           submitted_at?: string | null
           summary?: string | null
@@ -726,6 +735,7 @@ export type Database = {
         Args: { p_capture_id: string }
         Returns: {
           attempts: number
+          attention: string | null
           audience: string
           author_id: string | null
           client_timezone: string | null
@@ -737,6 +747,8 @@ export type Database = {
           organization_id: string
           processing_started_at: string | null
           project_id: string
+          reviewed_at: string | null
+          reviewed_by: string | null
           status: string
           submitted_at: string | null
           summary: string | null
@@ -770,6 +782,7 @@ export type Database = {
         Args: { p_accept: boolean; p_after?: Json; p_change_id: string }
         Returns: undefined
       }
+      mark_capture_seen: { Args: { p_capture_id: string }; Returns: undefined }
       publish_client_update: {
         Args: {
           p_body: string
@@ -782,6 +795,7 @@ export type Database = {
       save_capture_results: {
         Args: {
           p_activity_summary: string
+          p_attention?: string
           p_capture_id: string
           p_changes: Json
           p_summary: string

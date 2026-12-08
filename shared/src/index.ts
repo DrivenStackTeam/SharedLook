@@ -42,7 +42,7 @@ export const jobTaskSchema = z
   .max(120, "Keep each task under 120 characters.");
 
 export const newJobSchema = z.object({
-  name: z.string().trim().min(1, "Job name is required."),
+  name: z.string().trim().min(1, "Project name is required."),
   address: z.string().trim(),
   targetDate: z.iso
     .date("Pick a target date.")
@@ -62,7 +62,9 @@ export const newJobSchema = z.object({
       (value) => value === "" || z.email().safeParse(value).success,
       "That doesn't look like a valid email address.",
     ),
-  tasks: z.array(jobTaskSchema).max(30, "A job can start with at most 30 tasks."),
+  tasks: z
+    .array(jobTaskSchema)
+    .max(30, "A project can start with at most 30 tasks."),
 });
 
 export type NewJob = z.infer<typeof newJobSchema>;

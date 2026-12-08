@@ -18,7 +18,7 @@ describe("fieldErrorsOf", () => {
     if (result.success) return;
 
     const errors = fieldErrorsOf(result.error);
-    expect(errors["name"]).toBe("Job name is required.");
+    expect(errors["name"]).toBe("Project name is required.");
     expect(errors["tasks.2"]).toBe("Type a task or remove this line.");
     expect(errors["tasks.0"]).toBeUndefined();
   });

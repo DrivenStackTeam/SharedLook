@@ -16,6 +16,7 @@ function result(overrides: Partial<OrganizeResult> = {}): OrganizeResult {
   return {
     summary: "Tile finished; plumbing can start Friday.",
     changes: [],
+    attention: null,
     client_update: null,
     ...overrides,
   };
@@ -185,5 +186,22 @@ describe("applyChecks", () => {
       { taskIds: new Set(), audience: "internal" },
     );
     expect(checked.clientUpdate).toBeNull();
+  });
+
+  it("carries the attention sentence through, and null when there is none", () => {
+    const heads = applyChecks(
+      result({
+        attention: "Tile cost more than estimated and the project is behind.",
+      }),
+      { taskIds: new Set(), audience: "internal" },
+    );
+    expect(heads.attention).toBe(
+      "Tile cost more than estimated and the project is behind.",
+    );
+    // It is a capture field, never a proposed change.
+    expect(heads.changes).toEqual([]);
+
+    const quiet = applyChecks(result(), { taskIds: new Set(), audience: "client" });
+    expect(quiet.attention).toBeNull();
   });
 });

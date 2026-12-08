@@ -176,7 +176,7 @@ function ProjectView({ view, token }: { view: ClientView; token: string }) {
                       >
                         <img
                           src={photo}
-                          alt="Job photo"
+                          alt="Project photo"
                           className="size-full object-cover"
                         />
                       </button>
@@ -200,7 +200,7 @@ function ProjectView({ view, token }: { view: ClientView; token: string }) {
         >
           <img
             src={enlarged}
-            alt="Job photo, enlarged"
+            alt="Project photo, enlarged"
             className="max-h-full max-w-full rounded-2xl object-contain"
           />
         </button>

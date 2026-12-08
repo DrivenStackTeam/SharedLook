@@ -14,6 +14,9 @@ export interface CaptureListItem {
   authorId: string | null;
   audience: string;
   status: string;
+  // The heads-up sentence. Only shown to owner and office; the UI keeps it
+  // from crew, who have no use for a flag they can't act on.
+  attention: string | null;
   createdAt: string;
   submittedAt: string | null;
 }
@@ -23,7 +26,7 @@ async function fetchCaptures(projectId: string): Promise<CaptureListItem[]> {
   // office get the whole job's. Drafts are skipped — they were never sent.
   const { data, error } = await supabase
     .from("captures")
-    .select("id, author_id, audience, status, created_at, submitted_at")
+    .select("id, author_id, audience, status, attention, created_at, submitted_at")
     .eq("project_id", projectId)
     .neq("status", "draft")
     .order("created_at", { ascending: false });
@@ -33,6 +36,7 @@ async function fetchCaptures(projectId: string): Promise<CaptureListItem[]> {
     authorId: row.author_id,
     audience: row.audience,
     status: row.status,
+    attention: row.attention,
     createdAt: row.created_at,
     submittedAt: row.submitted_at,
   }));
@@ -50,6 +54,65 @@ export function useCaptures(projectId: string | undefined) {
     // Poll every 5 seconds only while something is being processed.
     refetchInterval: (query) =>
       query.state.data?.some(isCaptureInFlight) === true ? 5000 : false,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// One update, opened from the project page's list. Crew can only load their
+// own captures — RLS returns nothing else — so this needs no role gate.
+
+export interface CaptureDetail {
+  id: string;
+  projectId: string;
+  authorId: string | null;
+  audience: string;
+  status: string;
+  noteText: string | null;
+  transcript: string | null;
+  summary: string | null;
+  attention: string | null;
+  sentAt: string;
+  media: { id: string; kind: string; storagePath: string }[];
+}
+
+async function fetchCaptureDetail(
+  captureId: string,
+): Promise<CaptureDetail | null> {
+  const { data, error } = await supabase
+    .from("captures")
+    .select(
+      "id, project_id, author_id, audience, status, note_text, transcript, summary, attention, submitted_at, created_at, capture_media(id, kind, storage_path, position)",
+    )
+    .eq("id", captureId)
+    .maybeSingle();
+  if (error) throw error;
+  if (data === null) return null;
+
+  const media = [...data.capture_media]
+    .sort((x, y) => (x.position ?? 0) - (y.position ?? 0))
+    .map((row) => ({ id: row.id, kind: row.kind, storagePath: row.storage_path }));
+
+  return {
+    id: data.id,
+    projectId: data.project_id,
+    authorId: data.author_id,
+    audience: data.audience,
+    status: data.status,
+    noteText: data.note_text,
+    transcript: data.transcript,
+    summary: data.summary,
+    attention: data.attention,
+    sentAt: data.submitted_at ?? data.created_at,
+    media,
+  };
+}
+
+export function useCaptureDetail(captureId: string | undefined) {
+  return useQuery({
+    queryKey: ["captures", "detail", captureId],
+    enabled: captureId !== undefined,
+    queryFn: () =>
+      captureId === undefined ? null : fetchCaptureDetail(captureId),
   });
 }
 

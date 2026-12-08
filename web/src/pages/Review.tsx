@@ -1,4 +1,4 @@
-import { CheckCheck, ChevronRight } from "lucide-react";
+import { CheckCheck, ChevronRight, TriangleAlert } from "lucide-react";
 import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
@@ -77,7 +77,13 @@ export default function Review() {
                 )}
               >
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold text-foreground">
+                  <p className="flex items-center gap-1.5 truncate font-semibold text-foreground">
+                    {item.attention !== null && (
+                      <TriangleAlert
+                        className="size-4 shrink-0 text-red-600"
+                        aria-label="Heads-up"
+                      />
+                    )}
                     {item.projectName}
                   </p>
                   <p className="mt-0.5 text-sm text-muted-foreground">
@@ -91,7 +97,9 @@ export default function Review() {
                   </p>
                 </div>
                 <span className="shrink-0 rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold text-secondary-foreground">
-                  {item.pendingCount} to review
+                  {item.pendingCount === 0
+                    ? "Nothing to approve"
+                    : `${item.pendingCount} to review`}
                 </span>
                 <ChevronRight
                   className="size-4 shrink-0 text-muted-foreground"

@@ -65,7 +65,7 @@ export default function OnboardingCompany() {
     // Refetch before navigating, or the guard still sees "no membership"
     // and bounces back here.
     await queryClient.refetchQueries({ queryKey: membershipKey(user.id) });
-    await navigate("/jobs", { replace: true });
+    await navigate("/projects", { replace: true });
   }
 
   return (

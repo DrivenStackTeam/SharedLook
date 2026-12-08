@@ -74,6 +74,8 @@ export async function save(
     // the summary, the transcript or the proposed changes.
     p_activity_summary: `${name}'s update is ready for review`,
     p_changes: rows,
+    // string | null at runtime too: null clears a previous heads-up.
+    p_attention: checked.attention as string,
   });
   if (saved.error !== null) {
     throw new Error(`could not save the results: ${saved.error.message}`);

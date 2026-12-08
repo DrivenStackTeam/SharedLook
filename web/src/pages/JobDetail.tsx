@@ -10,6 +10,7 @@ import {
   Plus,
   RotateCcw,
   Share2,
+  TriangleAlert,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
@@ -47,11 +48,11 @@ const CARD_LABEL_CLASS =
 function BackLink() {
   return (
     <Link
-      to="/jobs"
+      to="/projects"
       className="-ml-1 flex min-h-11 items-center gap-1 text-sm font-medium text-muted-foreground"
     >
       <ArrowLeft className="size-5" />
-      Jobs
+      Projects
     </Link>
   );
 }
@@ -72,7 +73,7 @@ export default function JobDetail() {
       <div className="mx-auto w-full max-w-3xl">
         <BackLink />
         <div className="mt-3 rounded-2xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">
-          Loading job…
+          Loading project…
         </div>
       </div>
     );
@@ -84,7 +85,7 @@ export default function JobDetail() {
         <BackLink />
         <div className="mt-3 flex flex-col items-center gap-3 rounded-2xl border border-dashed bg-card p-10 text-center">
           <p className="text-sm text-muted-foreground">
-            Couldn't load this job — check your connection and try again.
+            Couldn't load this project — check your connection and try again.
           </p>
           <Button
             variant="outline"
@@ -104,7 +105,7 @@ export default function JobDetail() {
       <div className="mx-auto w-full max-w-3xl">
         <BackLink />
         <div className="mt-3 rounded-2xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">
-          Job not found.
+          Project not found.
         </div>
       </div>
     );
@@ -211,7 +212,7 @@ export default function JobDetail() {
         size="lg"
         className="mb-5 h-14 w-full gap-2 rounded-full text-base font-semibold"
       >
-        <Link to={`/jobs/${job.id}/capture`}>
+        <Link to={`/projects/${job.id}/capture`}>
           <Mic className="size-5" aria-hidden="true" />
           New update
         </Link>
@@ -236,7 +237,7 @@ export default function JobDetail() {
         )}
         {total === 0 ? (
           <div className="rounded-2xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
-            No tasks on this job yet.
+            No tasks on this project yet.
           </div>
         ) : (
           <ul className="divide-y overflow-hidden rounded-2xl border bg-card">
@@ -290,7 +291,11 @@ export default function JobDetail() {
 
       <section className="mt-6">
         <h2 className={cn(CARD_LABEL_CLASS, "mb-2")}>Updates</h2>
-        <UpdatesList jobId={job.id} organizationId={job.organizationId} />
+        <UpdatesList
+          jobId={job.id}
+          organizationId={job.organizationId}
+          canEdit={canEdit}
+        />
       </section>
 
       {/* Homeowner replies are owner/office only, like the link itself. */}
@@ -357,7 +362,7 @@ function ClientLinkCard({
     if (url === null) return;
     try {
       await navigator.share({
-        text: `Hi ${clientName ?? "there"}, you can follow the ${jobName} job here: ${url}`,
+        text: `Hi ${clientName ?? "there"}, you can follow the ${jobName} project here: ${url}`,
       });
     } catch {
       // The share sheet was dismissed — nothing to do.
@@ -554,7 +559,7 @@ function ExpensesSection({ jobId }: { jobId: string }) {
       {expensesQuery.data !== undefined &&
         (expenses.length === 0 ? (
           <div className="rounded-2xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
-            No expenses on this job yet — confirmed receipts land here.
+            No expenses on this project yet — confirmed receipts land here.
           </div>
         ) : (
           <ul className="divide-y overflow-hidden rounded-2xl border bg-card">
@@ -616,7 +621,7 @@ function ActivityFeed({
   if (items.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
-        Nothing has happened on this job yet.
+        Nothing has happened on this project yet.
       </div>
     );
   }
@@ -671,12 +676,15 @@ function ActivityFeed({
 
 // Who sent what, when. RLS picks the rows: crew see their own updates,
 // owner and office see everyone's. The list polls while one is processing.
+// Tapping a row opens the update's summary, transcript, photos and audio.
 function UpdatesList({
   jobId,
   organizationId,
+  canEdit,
 }: {
   jobId: string;
   organizationId: string;
+  canEdit: boolean;
 }) {
   const capturesQuery = useCaptures(jobId);
   const teamQuery = useTeam(organizationId);
@@ -716,28 +724,36 @@ function UpdatesList({
   return (
     <ol className="space-y-3">
       {captures.map((capture) => (
-        <li
-          key={capture.id}
-          className={cn(
-            "rounded-2xl border bg-card p-4",
-            capture.audience === "internal" && "border-dashed bg-muted/50",
-          )}
-        >
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-foreground">
-                {capture.authorId === null
-                  ? "Teammate"
-                  : (names.get(capture.authorId) ?? "Teammate")}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {formatDateTime(capture.submittedAt ?? capture.createdAt)}
-                {" · "}
-                {capture.audience === "client" ? "Client update" : "Internal"}
-              </p>
+        <li key={capture.id}>
+          <Link
+            to={`/projects/${jobId}/updates/${capture.id}`}
+            className={cn(
+              "block rounded-2xl border bg-card p-4 hover:bg-secondary/50",
+              capture.audience === "internal" && "border-dashed bg-muted/50",
+            )}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 truncate text-sm font-semibold text-foreground">
+                  {canEdit && capture.attention !== null && (
+                    <TriangleAlert
+                      className="size-4 shrink-0 text-red-600"
+                      aria-label="Heads-up"
+                    />
+                  )}
+                  {capture.authorId === null
+                    ? "Teammate"
+                    : (names.get(capture.authorId) ?? "Teammate")}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {formatDateTime(capture.submittedAt ?? capture.createdAt)}
+                  {" · "}
+                  {capture.audience === "client" ? "Client update" : "Internal"}
+                </p>
+              </div>
+              <CaptureStatusChip capture={capture} />
             </div>
-            <CaptureStatusChip capture={capture} />
-          </div>
+          </Link>
         </li>
       ))}
     </ol>

@@ -1,15 +1,9 @@
 import { CONTAINS_MONEY, type Json } from "@sharedlook/shared";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  ChevronDown,
-  Mic,
-  TriangleAlert,
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 
+import CaptureContent from "@/components/capture-content";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -20,6 +14,7 @@ import { useJob } from "@/hooks/use-jobs";
 import {
   acceptAllTier2,
   decideChange,
+  markCaptureSeen,
   publishClientUpdate,
   useReviewCapture,
   type ReviewCaptureDetail,
@@ -156,6 +151,9 @@ function CaptureReview({ detail }: { detail: ReviewCaptureDetail }) {
   const clientUpdates = detail.changes.filter(
     (change) => change.type === "client_update",
   );
+  const pendingCount = detail.changes.filter(
+    (change) => change.status === "pending",
+  ).length;
 
   return (
     <div className="mx-auto w-full max-w-3xl">
@@ -173,17 +171,41 @@ function CaptureReview({ detail }: { detail: ReviewCaptureDetail }) {
         </p>
       </header>
 
-      <FiledAutomatically
-        detail={detail}
-        photos={photos.map((item) => urls.get(item.storagePath))}
-        audioUrl={audio === undefined ? undefined : urls.get(audio.storagePath)}
-      />
+      {detail.attention !== null && (
+        <div
+          role="alert"
+          className="mb-5 rounded-2xl border border-red-300/60 bg-red-50 p-3.5 text-red-900"
+        >
+          <p className="flex items-center gap-1.5 text-sm font-semibold">
+            <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
+            Heads-up
+          </p>
+          <p className="mt-1 text-sm">{detail.attention}</p>
+        </div>
+      )}
+
+      <section>
+        <h2 className={cn(CARD_LABEL_CLASS, "mb-2")}>Filed automatically</h2>
+        <CaptureContent
+          summary={detail.summary}
+          transcript={detail.transcript}
+          noteText={detail.noteText}
+          photos={photos.map((item) => urls.get(item.storagePath))}
+          audioUrl={
+            audio === undefined ? undefined : urls.get(audio.storagePath)
+          }
+        />
+      </section>
 
       <NeedsYourOk
         captureId={detail.id}
         changes={tier2}
         taskTitles={taskTitles}
       />
+
+      {pendingCount === 0 && detail.reviewedAt === null && (
+        <MarkAsSeen captureId={detail.id} />
+      )}
 
       {expenses.length > 0 && (
         <section className="mt-6">
@@ -226,109 +248,41 @@ function CaptureReview({ detail }: { detail: ReviewCaptureDetail }) {
 }
 
 // ---------------------------------------------------------------------------
-// Filed automatically: tier 1, already applied by the pipeline.
+// Mark as seen: for a capture with nothing left to decide. Captures with
+// pending changes leave the inbox through the decisions instead.
 
-function GreenCheck() {
-  return (
-    <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-      <Check className="size-3" aria-hidden="true" />
-    </span>
-  );
-}
+function MarkAsSeen({ captureId }: { captureId: string }) {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-function FiledAutomatically({
-  detail,
-  photos,
-  audioUrl,
-}: {
-  detail: ReviewCaptureDetail;
-  photos: (string | undefined)[];
-  audioUrl: string | undefined;
-}) {
-  const [transcriptOpen, setTranscriptOpen] = useState(false);
-  const transcript = detail.transcript ?? detail.noteText;
-  const fromVoice = detail.transcript !== null;
+  async function handleSeen() {
+    setError(null);
+    setBusy(true);
+    try {
+      await markCaptureSeen(captureId);
+      void navigate("/review");
+      return;
+    } catch (err) {
+      setError(friendlyRpcError(err));
+    }
+    setBusy(false);
+  }
 
   return (
-    <section>
-      <h2 className={cn(CARD_LABEL_CLASS, "mb-2")}>Filed automatically</h2>
-      <ul className="divide-y overflow-hidden rounded-2xl border bg-card">
-        {detail.summary !== null && (
-          <li className="flex items-start gap-2.5 px-3.5 py-2.5">
-            <GreenCheck />
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-foreground">Summary</p>
-              <p className="text-sm text-muted-foreground">{detail.summary}</p>
-            </div>
-          </li>
-        )}
-        {photos.length > 0 && (
-          <li className="px-3.5 py-2.5">
-            <div className="flex items-center gap-2.5">
-              <GreenCheck />
-              <p className="text-sm font-medium text-foreground">
-                {photos.length === 1
-                  ? "1 photo attached"
-                  : `${String(photos.length)} photos attached`}
-              </p>
-            </div>
-            <div className="mt-2 flex gap-2 overflow-x-auto pl-7.5">
-              {photos.map((url, index) =>
-                url === undefined ? (
-                  <div
-                    key={index}
-                    className="h-20 w-28 shrink-0 rounded-lg border bg-muted"
-                  />
-                ) : (
-                  <img
-                    key={index}
-                    src={url}
-                    alt={`Photo ${String(index + 1)}`}
-                    className="h-20 w-28 shrink-0 rounded-lg border object-cover"
-                  />
-                ),
-              )}
-            </div>
-          </li>
-        )}
-        {audioUrl !== undefined && (
-          <li className="flex items-center gap-2.5 px-3.5 py-2.5">
-            <GreenCheck />
-            <p className="shrink-0 text-sm font-medium text-foreground">
-              Voice note
-            </p>
-            <audio controls src={audioUrl} className="h-9 w-full min-w-0" />
-          </li>
-        )}
-      </ul>
-
-      {transcript !== null && (
-        <div className="mt-3 overflow-hidden rounded-2xl border bg-card">
-          <button
-            type="button"
-            onClick={() => setTranscriptOpen((open) => !open)}
-            className="flex min-h-12 w-full items-center gap-2.5 px-3.5 text-sm font-medium text-foreground"
-          >
-            <Mic
-              className="size-4 text-muted-foreground"
-              aria-hidden="true"
-            />
-            {fromVoice ? "Voice note transcript" : "Typed note"}
-            <ChevronDown
-              className={cn(
-                "ml-auto size-4 text-muted-foreground transition-transform",
-                transcriptOpen && "rotate-180",
-              )}
-              aria-hidden="true"
-            />
-          </button>
-          {transcriptOpen && (
-            <p className="border-t bg-secondary/60 px-3.5 py-3 text-sm italic text-muted-foreground">
-              “{transcript}”
-            </p>
-          )}
-        </div>
+    <section className="mt-6">
+      {error !== null && (
+        <p role="alert" className="mb-2 text-sm font-medium text-destructive">
+          {error}
+        </p>
       )}
+      <Button
+        disabled={busy}
+        onClick={() => void handleSeen()}
+        className="min-h-11 w-full rounded-full"
+      >
+        {busy ? "Saving…" : "Mark as seen"}
+      </Button>
     </section>
   );
 }
@@ -413,7 +367,7 @@ function tier2Rendering(
     const from = jsonString(change.before, "target_date");
     const to = jsonString(change.after, "target_date");
     return {
-      label: "Job target date",
+      label: "Project target date",
       from: from === null ? "No date" : formatDate(from),
       to: to === null ? "No date" : formatDate(to),
     };

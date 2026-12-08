@@ -37,10 +37,10 @@ describe("resolveRedirect", () => {
   });
 
   it("keeps a member out of login, signup and onboarding", () => {
-    expect(resolveRedirect(member, "public")).toBe("/jobs");
+    expect(resolveRedirect(member, "public")).toBe("/projects");
     // The membership-just-created case: still on /onboarding/company when
-    // the membership appears -> straight to /jobs.
-    expect(resolveRedirect(member, "onboarding")).toBe("/jobs");
+    // the membership appears -> straight to /projects.
+    expect(resolveRedirect(member, "onboarding")).toBe("/projects");
     expect(resolveRedirect(member, "app")).toBeNull();
   });
 
@@ -56,6 +56,6 @@ describe("resolveRedirect", () => {
     expect(resolveRedirect(noCompany, "set-password")).toBe(
       "/onboarding/company",
     );
-    expect(resolveRedirect(member, "set-password")).toBe("/jobs");
+    expect(resolveRedirect(member, "set-password")).toBe("/projects");
   });
 });

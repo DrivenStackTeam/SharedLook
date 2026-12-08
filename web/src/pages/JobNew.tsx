@@ -53,13 +53,13 @@ export default function JobNew() {
   const header = (
     <header className="mb-5">
       <Link
-        to="/jobs"
+        to="/projects"
         className="-ml-1 flex min-h-11 items-center gap-1 text-sm font-medium text-muted-foreground"
       >
         <ArrowLeft className="size-5" />
-        Jobs
+        Projects
       </Link>
-      <h1 className="text-2xl font-bold text-foreground">New job</h1>
+      <h1 className="text-2xl font-bold text-foreground">New project</h1>
     </header>
   );
 
@@ -68,7 +68,7 @@ export default function JobNew() {
       <div className="mx-auto w-full max-w-3xl">
         {header}
         <div className="rounded-2xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
-          Only owners and office staff can create jobs.
+          Only owners and office staff can create projects.
         </div>
       </div>
     );
@@ -124,7 +124,7 @@ export default function JobNew() {
     }
 
     await queryClient.invalidateQueries({ queryKey: ["jobs"] });
-    await navigate(`/jobs/${jobId}`);
+    await navigate(`/projects/${jobId}`);
   }
 
   return (
@@ -137,7 +137,7 @@ export default function JobNew() {
       >
         <div>
           <Label htmlFor="jobName" className={LABEL_CLASS}>
-            Job name
+            Project name
           </Label>
           <Input
             id="jobName"
@@ -269,7 +269,7 @@ export default function JobNew() {
           disabled={submitting}
           className="h-13 w-full rounded-full text-base font-semibold"
         >
-          {submitting ? "Creating…" : "Create job"}
+          {submitting ? "Creating…" : "Create project"}
         </Button>
       </form>
     </div>

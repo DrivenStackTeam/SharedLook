@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from "react-router";
+import { Navigate, Route, Routes, useLocation } from "react-router";
 
 import AppShell from "@/components/layout/AppShell";
 import Capture from "@/pages/Capture";
@@ -14,14 +14,27 @@ import ReviewCapture from "@/pages/ReviewCapture";
 import SetPassword from "@/pages/SetPassword";
 import SignUp from "@/pages/SignUp";
 import Team from "@/pages/Team";
+import UpdateDetail from "@/pages/UpdateDetail";
 import { Guard, RoleGuard } from "@/routes/guards";
+
+// Jobs became Projects, but links and bookmarks to /jobs/... live on in
+// texts and browser histories. One catch-all swaps the prefix and keeps the
+// rest of the path, the id included.
+function LegacyJobsRedirect() {
+  const location = useLocation();
+  const to =
+    location.pathname.replace(/^\/jobs/, "/projects") +
+    location.search +
+    location.hash;
+  return <Navigate to={to} replace />;
+}
 
 export default function App() {
   return (
     <Routes>
       {/* The homeowner's page. Deliberately outside every guard: it has no
           login, and Guard area="public" would bounce a signed-in owner who
-          opens their own client link to /jobs. */}
+          opens their own client link to /projects. */}
       <Route path="/c/:token" element={<ClientTracking />} />
       <Route
         path="/signup"
@@ -62,10 +75,11 @@ export default function App() {
           </Guard>
         }
       >
-        <Route path="/jobs" element={<Jobs />} />
-        <Route path="/jobs/new" element={<JobNew />} />
-        <Route path="/jobs/:id" element={<JobDetail />} />
-        <Route path="/jobs/:id/capture" element={<Capture />} />
+        <Route path="/projects" element={<Jobs />} />
+        <Route path="/projects/new" element={<JobNew />} />
+        <Route path="/projects/:id" element={<JobDetail />} />
+        <Route path="/projects/:id/capture" element={<Capture />} />
+        <Route path="/projects/:id/updates/:captureId" element={<UpdateDetail />} />
         {/* Crew get no review route at all. */}
         <Route
           path="/review"
@@ -86,7 +100,8 @@ export default function App() {
         <Route path="/team" element={<Team />} />
         <Route path="/me" element={<Me />} />
       </Route>
-      <Route path="*" element={<Navigate to="/jobs" replace />} />
+      <Route path="/jobs/*" element={<LegacyJobsRedirect />} />
+      <Route path="*" element={<Navigate to="/projects" replace />} />
     </Routes>
   );
 }

@@ -26,6 +26,7 @@ const VALID_OUTPUT = {
       reason: "'finished the tile'",
     },
   ],
+  attention: null,
   client_update: null,
 };
 
@@ -105,6 +106,38 @@ describe("organize", () => {
     });
     // 1000 in at $2/MTok + 200 out at $10/MTok
     expect(runs[0]?.costUsd).toBeCloseTo(0.004, 10);
+  });
+
+  it("keeps the attention sentence when the reply carries one", async () => {
+    const withAttention = {
+      ...VALID_OUTPUT,
+      changes: [],
+      attention: "Tile cost more than estimated and the project is behind.",
+    };
+    const { anthropic } = makeFakeAnthropic([JSON.stringify(withAttention)]);
+    const { recordAiRun } = makeRecorder();
+
+    const output = await organize({ anthropic, config: CONFIG, recordAiRun }, makeInput());
+
+    expect(output).toEqual(withAttention);
+  });
+
+  it("rejects a reply without the attention field", async () => {
+    const missingAttention = {
+      summary: VALID_OUTPUT.summary,
+      changes: VALID_OUTPUT.changes,
+      client_update: VALID_OUTPUT.client_update,
+    };
+    const { anthropic, calls } = makeFakeAnthropic([
+      JSON.stringify(missingAttention),
+      JSON.stringify(VALID_OUTPUT),
+    ]);
+    const { recordAiRun } = makeRecorder();
+
+    const output = await organize({ anthropic, config: CONFIG, recordAiRun }, makeInput());
+
+    expect(output).toEqual(VALID_OUTPUT);
+    expect(calls).toHaveLength(2);
   });
 
   it("retries once when the reply doesn't match the schema, recording both runs", async () => {

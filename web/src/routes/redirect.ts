@@ -26,5 +26,5 @@ export function resolveRedirect(state: AuthState, area: Area): string | null {
   if (!state.hasMembership) {
     return area === "onboarding" ? null : "/onboarding/company";
   }
-  return area === "app" ? null : "/jobs";
+  return area === "app" ? null : "/projects";
 }

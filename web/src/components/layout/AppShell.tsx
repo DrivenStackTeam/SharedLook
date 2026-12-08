@@ -23,7 +23,9 @@ interface NavItem {
 // Crew get no Review entry at all — the route guard backs this up.
 function useNavItems(): NavItem[] {
   const { membership } = useAuth();
-  const items: NavItem[] = [{ to: "/jobs", label: "Jobs", icon: Briefcase }];
+  const items: NavItem[] = [
+    { to: "/projects", label: "Projects", icon: Briefcase },
+  ];
   if (canEditJobs(membership?.role)) {
     items.push({ to: "/review", label: "Review", icon: ClipboardCheck });
   }

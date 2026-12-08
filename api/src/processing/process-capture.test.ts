@@ -33,6 +33,7 @@ const VALID_OUTPUT = {
       reason: "'finished the tile'",
     },
   ],
+  attention: null,
   client_update: "The bathroom tile is finished. Fixtures go in next.",
 };
 
@@ -46,6 +47,9 @@ function processingCapture(overrides: Partial<CaptureRow> = {}): CaptureRow {
     note_text: "Tile is finished in the bathroom",
     transcript: null,
     summary: null,
+    attention: null,
+    reviewed_at: null,
+    reviewed_by: null,
     client_timezone: "America/New_York",
     status: "processing",
     attempts: 1,
@@ -247,11 +251,13 @@ describe("processCapture", () => {
     const call = saveCalls[0] as {
       p_capture_id: string;
       p_summary: string;
+      p_attention: string | null;
       p_activity_summary: string;
       p_changes: Record<string, unknown>[];
     };
     expect(call.p_capture_id).toBe(CAPTURE_ID);
     expect(call.p_summary).toBe(VALID_OUTPUT.summary);
+    expect(call.p_attention).toBeNull();
     expect(call.p_changes).toEqual([
       {
         tier: 2,
@@ -281,6 +287,28 @@ describe("processCapture", () => {
     // Nothing failed and no transcript existed, so captures was not updated
     // outside the save function.
     expect(captureUpdates).toHaveLength(0);
+  });
+
+  it("passes the heads-up to save_capture_results, never to activity", async () => {
+    const attention = "Tile cost more than estimated and the project is behind.";
+    const { deps, saveCalls } = makeDeps({
+      tasks: OPEN_TASKS,
+      memberName: "Pat Mason",
+      replies: [JSON.stringify({ ...VALID_OUTPUT, changes: [], attention })],
+    });
+
+    await processCapture(deps, CAPTURE_ID);
+
+    const call = saveCalls[0] as {
+      p_attention: string | null;
+      p_activity_summary: string;
+      p_changes: Record<string, unknown>[];
+    };
+    expect(call.p_attention).toBe(attention);
+    // The heads-up is a capture field for owner and office: it never becomes
+    // a proposed change and never shows in the activity feed crew can read.
+    expect(call.p_changes.filter((c) => c.tier !== 3)).toEqual([]);
+    expect(call.p_activity_summary).not.toContain("cost");
   });
 
   it("writes a content-free activity line, not the summary", async () => {

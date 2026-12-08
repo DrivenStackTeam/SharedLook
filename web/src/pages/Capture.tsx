@@ -52,7 +52,7 @@ function BackLink({ to }: { to: string }) {
       className="-ml-1 flex min-h-11 items-center gap-1 text-sm font-medium text-muted-foreground"
     >
       <ArrowLeft className="size-5" aria-hidden="true" />
-      Back to job
+      Back to project
     </Link>
   );
 }
@@ -109,14 +109,14 @@ export default function Capture() {
   // database — adding or removing them here would lie about what was sent.
   const mediaLocked = attempted || sending;
 
-  const backTo = id === undefined ? "/jobs" : `/jobs/${id}`;
+  const backTo = id === undefined ? "/projects" : `/projects/${id}`;
 
   if (jobQuery.isPending) {
     return (
       <div className="mx-auto w-full max-w-lg">
         <BackLink to={backTo} />
         <div className="mt-3 rounded-2xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">
-          Loading job…
+          Loading project…
         </div>
       </div>
     );
@@ -128,7 +128,7 @@ export default function Capture() {
         <BackLink to={backTo} />
         <div className="mt-3 flex flex-col items-center gap-3 rounded-2xl border border-dashed bg-card p-10 text-center">
           <p className="text-sm text-muted-foreground">
-            Couldn't load this job — check your connection and try again.
+            Couldn't load this project — check your connection and try again.
           </p>
           <Button
             variant="outline"
@@ -146,9 +146,9 @@ export default function Capture() {
   if (job === null) {
     return (
       <div className="mx-auto w-full max-w-lg">
-        <BackLink to="/jobs" />
+        <BackLink to="/projects" />
         <div className="mt-3 rounded-2xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">
-          Job not found.
+          Project not found.
         </div>
       </div>
     );
@@ -248,7 +248,7 @@ export default function Capture() {
       showStep("Sending…");
       await submitCapture(captureId);
       setProgress(100);
-      await navigate(`/jobs/${job.id}`);
+      await navigate(`/projects/${job.id}`);
     } catch (caught) {
       // Everything stays on screen; "Try again" reuses the same capture and
       // skips the files that already made it.
@@ -326,7 +326,7 @@ export default function Capture() {
   return (
     <div className="mx-auto flex min-h-full w-full max-w-lg flex-col pb-4">
       <header className="mb-4">
-        <BackLink to={`/jobs/${job.id}`} />
+        <BackLink to={`/projects/${job.id}`} />
         <h1 className="text-xl font-bold text-foreground">New update</h1>
         <p className="text-sm text-muted-foreground">{job.name}</p>
       </header>

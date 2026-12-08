@@ -74,6 +74,9 @@ export interface CheckedChange {
 
 export interface CheckedOutput {
   summary: string;
+  // The heads-up sentence, stored on the capture like the summary. It never
+  // becomes a proposed change and never reaches activity or the client.
+  attention: string | null;
   // Everything except client_update, which carries its photos and is
   // assembled in save().
   changes: CheckedChange[];
@@ -146,6 +149,7 @@ export function applyChecks(
 
   return {
     summary: cleaned.summary,
+    attention: cleaned.attention,
     changes,
     clientUpdate:
       cleaned.client_update === null

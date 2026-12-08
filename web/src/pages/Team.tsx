@@ -19,12 +19,12 @@ const ROLES = [
   {
     value: "office",
     label: "Office",
-    description: "Can create and edit jobs.",
+    description: "Can create and edit projects.",
   },
   {
     value: "crew",
     label: "Crew",
-    description: "Can view jobs and their tasks.",
+    description: "Can view projects and their tasks.",
   },
 ] as const;
 

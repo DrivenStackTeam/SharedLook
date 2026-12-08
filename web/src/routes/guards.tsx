@@ -32,13 +32,15 @@ export function Guard({ area, children }: { area: Area; children: ReactNode }) {
   return <>{children}</>;
 }
 
-// Owner and office only: crew are sent back to Jobs. RLS enforces this on
-// the server — the guard only hides screens that would show nothing.
+// Owner and office only: crew are sent back to Projects. RLS enforces this
+// on the server — the guard only hides screens that would show nothing.
 export function RoleGuard({ children }: { children: ReactNode }) {
   const { membership, isLoading } = useAuth();
 
   if (isLoading) return <LoadingScreen />;
-  if (!canEditJobs(membership?.role)) return <Navigate to="/jobs" replace />;
+  if (!canEditJobs(membership?.role)) {
+    return <Navigate to="/projects" replace />;
+  }
 
   return <>{children}</>;
 }

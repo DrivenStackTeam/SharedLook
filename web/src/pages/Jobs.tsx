@@ -36,16 +36,16 @@ export default function Jobs() {
     <div className="mx-auto w-full max-w-3xl">
       <header className="mb-5 flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Jobs</h1>
+          <h1 className="text-2xl font-bold text-foreground">Projects</h1>
           <p className="text-sm text-muted-foreground">
-            Every job your company is running.
+            Every project your company is running.
           </p>
         </div>
         {canEdit && jobs.length > 0 && (
           <Button asChild className="min-h-11 gap-1.5 rounded-full px-4">
-            <Link to="/jobs/new">
+            <Link to="/projects/new">
               <Plus className="size-4" />
-              New job
+              New project
             </Link>
           </Button>
         )}
@@ -53,12 +53,12 @@ export default function Jobs() {
 
       {jobsQuery.isPending ? (
         <div className="rounded-2xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">
-          Loading jobs…
+          Loading projects…
         </div>
       ) : jobsQuery.isError ? (
         <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed bg-card p-10 text-center">
           <p className="text-sm text-muted-foreground">
-            Couldn't load your jobs — check your connection and try again.
+            Couldn't load your projects — check your connection and try again.
           </p>
           <Button
             variant="outline"
@@ -71,9 +71,9 @@ export default function Jobs() {
       ) : jobs.length === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed bg-card p-10 text-center">
           <Briefcase className="size-8 text-muted-foreground" />
-          <p className="font-semibold text-foreground">No jobs yet</p>
+          <p className="font-semibold text-foreground">No projects yet</p>
           <p className="text-sm text-muted-foreground">
-            Create your first job to start sending updates from the field.
+            Create your first project to start sending updates from the field.
           </p>
           {canEdit && (
             <Button
@@ -81,9 +81,9 @@ export default function Jobs() {
               size="lg"
               className="h-13 gap-1.5 rounded-full px-6 text-base font-semibold"
             >
-              <Link to="/jobs/new">
+              <Link to="/projects/new">
                 <Plus className="size-5" />
-                New job
+                New project
               </Link>
             </Button>
           )}
@@ -95,7 +95,7 @@ export default function Jobs() {
             <table className="w-full min-w-[560px] text-sm">
               <thead>
                 <tr className="border-b text-left text-xs tracking-wide text-muted-foreground uppercase">
-                  <th className="px-4 py-3 font-semibold">Job</th>
+                  <th className="px-4 py-3 font-semibold">Project</th>
                   <th className="px-4 py-3 font-semibold">Client</th>
                   <th className="px-4 py-3 font-semibold">Target date</th>
                   <th className="px-4 py-3 font-semibold">Tasks</th>
@@ -105,7 +105,7 @@ export default function Jobs() {
                 {jobs.map((job) => (
                   <tr
                     key={job.id}
-                    onClick={() => void navigate(`/jobs/${job.id}`)}
+                    onClick={() => void navigate(`/projects/${job.id}`)}
                     className="cursor-pointer border-b last:border-0 hover:bg-secondary/50"
                   >
                     <td className="px-4 py-3 font-medium text-foreground">
@@ -148,7 +148,7 @@ export default function Jobs() {
             {jobs.map((job) => (
               <li key={job.id}>
                 <Link
-                  to={`/jobs/${job.id}`}
+                  to={`/projects/${job.id}`}
                   className="flex min-h-12 items-center gap-3 rounded-2xl border bg-card p-4 active:bg-secondary"
                 >
                   <div className="min-w-0 flex-1">

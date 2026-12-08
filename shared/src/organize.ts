@@ -55,6 +55,10 @@ export const organizeResultSchema = z.object({
   // 1-2 sentences for the owner; saved on the capture (tier 1).
   summary: z.string(),
   changes: z.array(organizedChangeSchema),
+  // One short sentence when the update reports a problem no change above
+  // captures (a cost overrun, a delay, damage...); otherwise null. Owner and
+  // office only — never shown to the client, never a proposed change.
+  attention: z.string().nullable(),
   // null for internal captures or when there is nothing a homeowner
   // should hear about.
   client_update: z.string().nullable(),

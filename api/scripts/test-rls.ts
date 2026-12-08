@@ -1115,6 +1115,155 @@ async function main() {
     "owner A revokes the link (Reset link, step one)",
     ownerRevokes.error?.message,
   );
+
+  console.log("\nSeen 1 — deciding the last pending change marks the capture reviewed");
+  // Review 6 decided captureId's last pending change, so the decision
+  // functions should have taken it out of the inbox, attributed to owner A.
+  const reviewedByDecision = await admin
+    .from("captures")
+    .select("reviewed_at, reviewed_by")
+    .eq("id", captureId)
+    .single();
+  check(
+    reviewedByDecision.data?.reviewed_at !== null &&
+      reviewedByDecision.data?.reviewed_by === a.id,
+    "the fully decided capture is reviewed, by owner A",
+    reviewedByDecision.error?.message ??
+      `got ${JSON.stringify(reviewedByDecision.data)}`,
+  );
+
+  console.log("\nSeen 2 — a capture with 0 changes reaches the inbox and is marked by hand");
+  // The capture that started all this: an update that produced no proposed
+  // changes, only a summary and a heads-up. It must land in the inbox
+  // (ready, unreviewed) rather than disappear.
+  const quietIns = await admin
+    .from("captures")
+    .insert({
+      organization_id: orgA,
+      project_id: projectId,
+      author_id: c.id,
+      note_text: "Tile overestimated the cost. The project has fallen behind.",
+      status: "pending",
+      submitted_at: new Date().toISOString(),
+      idempotency_key: crypto.randomUUID(),
+    })
+    .select("id")
+    .single();
+  if (quietIns.error || !quietIns.data) {
+    throw new Error(`Could not seed the 0-change capture: ${quietIns.error?.message}`);
+  }
+  const quietId = quietIns.data.id as string;
+  const quietSave = await admin.rpc("save_capture_results", {
+    p_capture_id: quietId,
+    p_transcript: null,
+    p_summary: "Tile cost more than estimated; the project is behind.",
+    p_activity_summary: "Crew C's update is ready for review",
+    p_changes: [],
+    p_attention: "Tile ran over its estimate and the project has fallen behind.",
+  });
+  if (quietSave.error) {
+    throw new Error(`save_capture_results failed for the 0-change capture: ${quietSave.error.message}`);
+  }
+  const quietRow = await admin
+    .from("captures")
+    .select("status, attention, reviewed_at")
+    .eq("id", quietId)
+    .single();
+  check(
+    quietRow.data?.status === "ready" &&
+      quietRow.data?.attention !== null &&
+      quietRow.data?.reviewed_at === null,
+    "the 0-change capture is ready, unreviewed, with its heads-up stored",
+    quietRow.error?.message ?? `got ${JSON.stringify(quietRow.data)}`,
+  );
+
+  for (const [label, user] of [
+    ["crew C", c],
+    ["owner B", b],
+  ] as const) {
+    const seen = await user.client.rpc("mark_capture_seen", {
+      p_capture_id: quietId,
+    });
+    check(seen.error !== null, `${label} cannot mark the capture seen`);
+  }
+  // Crew C wrote the capture, so this proves the refusal comes from the role
+  // check, not from the row being invisible.
+  const stillUnreviewed = await admin
+    .from("captures")
+    .select("reviewed_at")
+    .eq("id", quietId)
+    .single();
+  check(
+    stillUnreviewed.data?.reviewed_at === null,
+    "the capture is still unreviewed after the refused calls",
+  );
+
+  console.log("\nSeen 3 — the review marks only move through the functions");
+  const directSeen = await a.client
+    .from("captures")
+    .update({ reviewed_at: new Date().toISOString() })
+    .eq("id", quietId)
+    .select("id");
+  check(
+    directSeen.error !== null,
+    "the owner's direct reviewed_at update is refused by the guard trigger",
+  );
+  const directAttention = await a.client
+    .from("captures")
+    .update({ attention: "spoofed" })
+    .eq("id", quietId)
+    .select("id");
+  check(
+    directAttention.error !== null,
+    "the owner cannot write attention at all (column grant)",
+  );
+
+  // A draft is the one capture its author may still edit directly — but not
+  // its review marks.
+  const draftIns = await c.client
+    .from("captures")
+    .insert({
+      organization_id: orgA,
+      project_id: projectId,
+      author_id: c.id,
+      note_text: "draft for the seen checks",
+      idempotency_key: crypto.randomUUID(),
+    })
+    .select("id")
+    .single();
+  if (draftIns.error || !draftIns.data) {
+    throw new Error(`Could not create C's draft: ${draftIns.error?.message}`);
+  }
+  const seenDraftId = draftIns.data.id as string;
+  const crewMarksOwnDraft = await c.client
+    .from("captures")
+    .update({ reviewed_at: new Date().toISOString() })
+    .eq("id", seenDraftId)
+    .select("id");
+  check(
+    crewMarksOwnDraft.error !== null,
+    "crew C cannot set reviewed_at on their own draft",
+  );
+
+  console.log("\nSeen 4 — owner A marks the 0-change capture seen");
+  const ownerSeen = await a.client.rpc("mark_capture_seen", {
+    p_capture_id: quietId,
+  });
+  check(ownerSeen.error === null, "owner A marks the capture seen", ownerSeen.error?.message);
+  const afterSeen = await admin
+    .from("captures")
+    .select("reviewed_at, reviewed_by")
+    .eq("id", quietId)
+    .single();
+  check(
+    afterSeen.data?.reviewed_at !== null && afterSeen.data?.reviewed_by === a.id,
+    "the capture records when and by whom it was seen",
+    afterSeen.error?.message ?? `got ${JSON.stringify(afterSeen.data)}`,
+  );
+  const seenDraft = await a.client.rpc("mark_capture_seen", {
+    p_capture_id: seenDraftId,
+  });
+  check(seenDraft.error !== null, "a draft cannot be marked seen (not ready)");
 }
 
 async function cleanUp() {

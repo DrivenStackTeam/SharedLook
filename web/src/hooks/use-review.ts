@@ -26,18 +26,21 @@ export function reviewCaptureKey(captureId: string | undefined) {
 // The nav badge
 
 export interface ReviewCount {
-  // Captures with at least one pending change: the badge number.
+  // Processed captures the owner hasn't finished with: the badge number.
+  // Every ready capture counts, with or without pending changes, so an
+  // update that produced nothing to decide still reaches the owner.
   captures: number;
   // Captures still being processed: what keeps the polling alive.
   processing: number;
 }
 
 async function fetchReviewCount(): Promise<ReviewCount> {
-  const pending = await supabase
-    .from("proposed_changes")
-    .select("capture_id")
-    .eq("status", "pending");
-  if (pending.error) throw pending.error;
+  const unreviewed = await supabase
+    .from("captures")
+    .select("id", { count: "exact", head: true })
+    .eq("status", "ready")
+    .is("reviewed_at", null);
+  if (unreviewed.error) throw unreviewed.error;
 
   const processing = await supabase
     .from("captures")
@@ -46,7 +49,7 @@ async function fetchReviewCount(): Promise<ReviewCount> {
   if (processing.error) throw processing.error;
 
   return {
-    captures: new Set(pending.data.map((row) => row.capture_id)).size,
+    captures: unreviewed.count ?? 0,
     processing: processing.count ?? 0,
   };
 }
@@ -67,7 +70,7 @@ export function useReviewCount() {
 }
 
 // ---------------------------------------------------------------------------
-// The review list: captures with something left to decide
+// The review list: every processed capture the owner hasn't seen yet
 
 export interface ReviewListItem {
   captureId: string;
@@ -76,29 +79,36 @@ export interface ReviewListItem {
   authorId: string | null;
   audience: string;
   sentAt: string;
+  // 0 means "nothing to approve": the capture was filed automatically and
+  // only needs to be seen.
   pendingCount: number;
+  attention: string | null;
 }
 
 async function fetchReviewList(): Promise<ReviewListItem[]> {
-  // The inner join keeps only captures that still have a pending change;
-  // the filter also trims the embedded rows to those, so their count is the
-  // "N to review" number.
+  // Ready and not yet reviewed — not "has pending changes": an update that
+  // produced zero changes must still reach the owner. The embedded filter
+  // (no !inner) trims proposed_changes to the pending ones without dropping
+  // the capture, so their count is the "N to review" number.
   const { data, error } = await supabase
     .from("captures")
     .select(
-      "id, project_id, author_id, audience, submitted_at, created_at, projects(name), proposed_changes!inner(id)",
+      "id, project_id, author_id, audience, attention, submitted_at, created_at, projects(name), proposed_changes(id)",
     )
+    .eq("status", "ready")
+    .is("reviewed_at", null)
     .eq("proposed_changes.status", "pending")
     .order("submitted_at", { ascending: false, nullsFirst: false });
   if (error) throw error;
   return data.map((row) => ({
     captureId: row.id,
     projectId: row.project_id,
-    projectName: row.projects?.name ?? "Job",
+    projectName: row.projects?.name ?? "Project",
     authorId: row.author_id,
     audience: row.audience,
     sentAt: row.submitted_at ?? row.created_at,
     pendingCount: row.proposed_changes.length,
+    attention: row.attention,
   }));
 }
 
@@ -140,6 +150,8 @@ export interface ReviewCaptureDetail {
   noteText: string | null;
   transcript: string | null;
   summary: string | null;
+  attention: string | null;
+  reviewedAt: string | null;
   sentAt: string;
   media: ReviewMedia[];
   changes: ReviewChange[];
@@ -153,7 +165,7 @@ async function fetchReviewCapture(
   const { data, error } = await supabase
     .from("captures")
     .select(
-      "id, project_id, author_id, audience, note_text, transcript, summary, submitted_at, created_at, projects(name), capture_media(id, kind, storage_path, position), proposed_changes(id, tier, type, target_id, before, after, reason, status, created_at)",
+      "id, project_id, author_id, audience, note_text, transcript, summary, attention, reviewed_at, submitted_at, created_at, projects(name), capture_media(id, kind, storage_path, position), proposed_changes(id, tier, type, target_id, before, after, reason, status, created_at)",
     )
     .eq("id", captureId)
     .maybeSingle();
@@ -183,12 +195,14 @@ async function fetchReviewCapture(
   return {
     id: data.id,
     projectId: data.project_id,
-    projectName: data.projects?.name ?? "Job",
+    projectName: data.projects?.name ?? "Project",
     authorId: data.author_id,
     audience: data.audience,
     noteText: data.note_text,
     transcript: data.transcript,
     summary: data.summary,
+    attention: data.attention,
+    reviewedAt: data.reviewed_at,
     sentAt: data.submitted_at ?? data.created_at,
     media,
     changes,
@@ -257,6 +271,17 @@ export async function publishClientUpdate(input: {
     p_body: input.body,
     p_photo_paths: input.photoPaths,
     p_confirm_money: input.confirmMoney,
+  });
+  if (error) throw error;
+  await refreshAfterDecision();
+}
+
+// The "Mark as seen" button, for a capture that was filed automatically with
+// nothing to decide. Captures with pending changes leave the inbox through
+// the decision functions instead.
+export async function markCaptureSeen(captureId: string): Promise<void> {
+  const { error } = await supabase.rpc("mark_capture_seen", {
+    p_capture_id: captureId,
   });
   if (error) throw error;
   await refreshAfterDecision();

@@ -50,6 +50,7 @@ console.log(
   JSON.stringify(
     {
       summary: outcome.checked.summary,
+      attention: outcome.checked.attention,
       changes: outcome.checked.changes,
       client_update: outcome.checked.clientUpdate,
       transcript: outcome.transcript,

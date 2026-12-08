@@ -72,6 +72,11 @@ export async function loadContext(
     targetDate: project.data.target_date,
     openTasks: tasks.data,
     audience: capture.audience,
-    today: todayInTimezone(capture.client_timezone),
+    // "Today" is the day the update was sent, not the processing time: a
+    // capture retried overnight must not shift what "tomorrow" meant.
+    today: todayInTimezone(
+      capture.client_timezone,
+      capture.submitted_at === null ? new Date() : new Date(capture.submitted_at),
+    ),
   };
 }
