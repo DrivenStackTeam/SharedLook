@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes, useLocation } from "react-router";
 
 import AppShell from "@/components/layout/AppShell";
+import Ask from "@/pages/Ask";
 import Capture from "@/pages/Capture";
 import ClientTracking from "@/pages/ClientTracking";
 import JobDetail from "@/pages/JobDetail";
@@ -16,6 +17,7 @@ import SignUp from "@/pages/SignUp";
 import Team from "@/pages/Team";
 import UpdateDetail from "@/pages/UpdateDetail";
 import { Guard, RoleGuard } from "@/routes/guards";
+import { config } from "@/lib/config";
 
 // Jobs became Projects, but links and bookmarks to /jobs/... live on in
 // texts and browser histories. One catch-all swaps the prefix and keeps the
@@ -99,6 +101,9 @@ export default function App() {
         />
         <Route path="/team" element={<Team />} />
         <Route path="/me" element={<Me />} />
+        {/* Off by default: without the flag, /ask falls through to the
+            catch-all redirect below, as if it never existed. */}
+        {config.askEnabled && <Route path="/ask" element={<Ask />} />}
       </Route>
       <Route path="/jobs/*" element={<LegacyJobsRedirect />} />
       <Route path="*" element={<Navigate to="/projects" replace />} />

@@ -7,6 +7,7 @@ export interface WebConfig {
   supabasePublishableKey: string;
   apiUrl: string;
   voiceEnabled: boolean;
+  askEnabled: boolean;
 }
 
 function readConfig(): WebConfig {
@@ -26,6 +27,10 @@ function readConfig(): WebConfig {
     voiceEnabled:
       (import.meta.env["VITE_VOICE_ENABLED"] as string | undefined) !==
       "false",
+    // Optional, and off by default: the Ask.ai prototype shows only when
+    // it's turned on explicitly (the api gates its routes the same way).
+    askEnabled:
+      (import.meta.env["VITE_ASK_ENABLED"] as string | undefined) === "true",
   };
 
   if (missing.length > 0) {

@@ -6,6 +6,7 @@ import express, {
   type Response,
 } from "express";
 
+import { askRouter, type AskDeps } from "./ask/router";
 import { capturesRouter, type CaptureAiDeps } from "./captures";
 import { publicRouter } from "./public";
 import type { AdminClient } from "./supabase";
@@ -16,6 +17,7 @@ export function createApp({
   supabase,
   onCaptureSubmitted,
   ai,
+  ask,
 }: {
   webOrigin: string;
   supabase: AdminClient;
@@ -23,6 +25,8 @@ export function createApp({
   // index.ts always passes the real clients; tests that never hit the
   // transcribe route may omit it and get the no-key behavior.
   ai?: CaptureAiDeps;
+  // Only when ASK_ENABLED=true. Left out, the Ask routes don't exist.
+  ask?: AskDeps;
 }) {
   const app = express();
 
@@ -40,6 +44,7 @@ export function createApp({
   app.use(teammatesRouter(supabase));
   app.use(capturesRouter(supabase, onCaptureSubmitted, ai));
   app.use(publicRouter(supabase));
+  if (ask !== undefined) app.use(askRouter(ask));
 
   // Express's own fallback answers with an HTML error page; the web app
   // expects { error } JSON everywhere. Exactly four parameters make Express

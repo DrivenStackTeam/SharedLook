@@ -2,22 +2,26 @@ import {
   Briefcase,
   ClipboardCheck,
   LogOut,
+  Sparkles,
   UserRound,
   Users,
 } from "lucide-react";
-import { NavLink, Outlet } from "react-router";
+import { Link, NavLink, Outlet, useLocation } from "react-router";
 
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
 import { canEditJobs } from "@/hooks/use-jobs";
 import { useReviewCount } from "@/hooks/use-review";
-import { APP_NAME } from "@/lib/config";
+import { APP_NAME, config } from "@/lib/config";
 import { cn } from "@/lib/utils";
 
 interface NavItem {
   to: string;
   label: string;
   icon: typeof Briefcase;
+  // The bottom nav's grid holds 3 or 4 tabs; anything marked desktopOnly
+  // stays out of it (Ask gets a floating button on phones instead).
+  desktopOnly?: boolean;
 }
 
 // Crew get no Review entry at all — the route guard backs this up.
@@ -30,6 +34,9 @@ function useNavItems(): NavItem[] {
     items.push({ to: "/review", label: "Review", icon: ClipboardCheck });
   }
   items.push({ to: "/team", label: "Team", icon: Users });
+  if (config.askEnabled) {
+    items.push({ to: "/ask", label: "Ask", icon: Sparkles, desktopOnly: true });
+  }
   return items;
 }
 
@@ -117,7 +124,7 @@ function BottomNav() {
   const navItems = useNavItems();
   const reviewCount = useReviewBadge();
   const tabs: NavItem[] = [
-    ...navItems,
+    ...navItems.filter((item) => item.desktopOnly !== true),
     { to: "/me", label: "Me", icon: UserRound },
   ];
 
@@ -155,6 +162,22 @@ function BottomNav() {
   );
 }
 
+// The phone's way to Ask: a floating button above the bottom nav, since the
+// nav's grid is full. Hidden on the Ask screen itself.
+function AskFab() {
+  const { pathname } = useLocation();
+  if (!config.askEnabled || pathname.startsWith("/ask")) return null;
+  return (
+    <Link
+      to="/ask"
+      aria-label="Ask"
+      className="fixed right-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg active:opacity-90 md:hidden"
+    >
+      <Sparkles className="size-6" aria-hidden="true" />
+    </Link>
+  );
+}
+
 export default function AppShell() {
   return (
     <div className="flex h-dvh bg-background">
@@ -165,6 +188,7 @@ export default function AppShell() {
         </main>
         <BottomNav />
       </div>
+      <AskFab />
     </div>
   );
 }

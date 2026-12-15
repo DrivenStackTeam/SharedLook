@@ -16,6 +16,8 @@ export interface ApiConfig {
   openaiApiKey: string;
   transcribeModel: string;
   transcribeUsdPerMinute: number;
+  // The Ask.ai prototype routes exist only when ASK_ENABLED is exactly "true".
+  askEnabled: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -47,6 +49,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     openaiApiKey: env.OPENAI_API_KEY ?? "",
     transcribeModel: read("TRANSCRIBE_MODEL"),
     transcribeUsdPerMinute: readNumber("TRANSCRIBE_USD_PER_MINUTE"),
+    askEnabled: env.ASK_ENABLED === "true",
   };
 
   if (missing.length > 0) {

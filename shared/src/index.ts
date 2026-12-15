@@ -155,6 +155,55 @@ export type ClientView = {
   messages: ClientViewMessage[]; // oldest first
 };
 
+// ---------------------------------------------------------------------------
+// Ask.ai (POST /ask)
+
+// One earlier turn of the Ask conversation. The web keeps history in memory
+// only (gone on reload) and sends at most the last 6 turns back.
+export const askTurnSchema = z.object({
+  role: z.enum(["user", "assistant"]),
+  text: z.string().trim().min(1).max(2000),
+});
+
+export const askBodySchema = z.object({
+  question: z
+    .string()
+    .trim()
+    .min(1, "Type a question first.")
+    .max(1000, "Keep your question under 1,000 characters."),
+  history: z.array(askTurnSchema).max(6).optional(),
+});
+
+export type AskBody = z.infer<typeof askBodySchema>;
+
+// The structured answer Claude returns and the API passes through. Ids are
+// plain strings on purpose: the API drops any id the lookups didn't actually
+// return, so stricter validation here would be redundant (the organize rule).
+export const askSourceSchema = z.object({
+  kind: z.enum(["project", "task", "update", "expense", "message"]),
+  id: z.string(),
+  project_id: z.string(),
+  label: z.string().nullable(),
+  date: z.string().nullable(),
+});
+
+export const askPhotoSchema = z.object({
+  url: z.string(),
+  project_id: z.string(),
+  date: z.string().nullable(),
+});
+
+export const askAnswerSchema = z.object({
+  answer: z.string(),
+  sources: z.array(askSourceSchema),
+  photos: z.array(askPhotoSchema),
+  needs_project: z.boolean(),
+});
+
+export type AskSource = z.infer<typeof askSourceSchema>;
+export type AskPhoto = z.infer<typeof askPhotoSchema>;
+export type AskAnswer = z.infer<typeof askAnswerSchema>;
+
 export {
   organizedChangeSchema,
   organizeResultSchema,

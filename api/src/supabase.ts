@@ -16,3 +16,22 @@ export function createAdminClient(
 }
 
 export type AdminClient = ReturnType<typeof createAdminClient>;
+
+// A per-request client that pairs the publishable key with the caller's own
+// access token, so Row Level Security — not this API — decides what each
+// lookup sees. Ask.ai reads through this and never through the admin client.
+export function createUserClient(
+  config: Pick<ApiConfig, "supabaseUrl" | "supabasePublishableKey">,
+  accessToken: string,
+) {
+  return createClient<Database>(
+    config.supabaseUrl,
+    config.supabasePublishableKey,
+    {
+      auth: { autoRefreshToken: false, persistSession: false },
+      global: { headers: { Authorization: `Bearer ${accessToken}` } },
+    },
+  );
+}
+
+export type UserClient = ReturnType<typeof createUserClient>;

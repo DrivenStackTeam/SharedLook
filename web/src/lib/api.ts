@@ -83,6 +83,36 @@ export async function apiDelete<T>(path: string): Promise<T> {
   return parseResponse<T>(response);
 }
 
+// POST a raw audio body as the signed-in user (the Ask screen's spoken
+// question). The blob goes up as-is under its own content type.
+export async function apiPostAudio<T>(
+  path: string,
+  blob: Blob,
+  contentType: string,
+): Promise<T> {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (token === undefined) {
+    throw new ApiError(401, "Your session has expired — log in again.");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${config.apiUrl}${path}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": contentType,
+        Authorization: `Bearer ${token}`,
+      },
+      body: blob,
+    });
+  } catch {
+    throw new ApiError(0, NETWORK_MESSAGE);
+  }
+
+  return parseResponse<T>(response);
+}
+
 // POST to our own API as the signed-in user. getSession() refreshes an
 // expired access token by itself, so the token is read fresh on every call.
 export async function apiPost<T>(path: string, body: unknown): Promise<T> {
