@@ -154,6 +154,19 @@ async function main() {
     `got ${JSON.stringify(titles)}`,
   );
   const firstTaskId = aTasks.data?.[0]?.id as string;
+  const secondTaskId = aTasks.data?.[1]?.id as string;
+
+  // Crew visibility follows assignment: C gets the first task here, the way
+  // an owner would in the app, so the crew checks below see the project.
+  // D stays unassigned on purpose. The Assignment group at the end covers
+  // assigning, reassigning and unassigning in full.
+  const firstAssign = await a.client.rpc("assign_task", {
+    p_task_id: firstTaskId,
+    p_assignee: c.id,
+  });
+  if (firstAssign.error) {
+    throw new Error(`assign_task failed for A: ${firstAssign.error.message}`);
+  }
 
   console.log("\nCheck 2 — B sees none of A's rows");
   const filterColumn = { organizations: "id" } as Record<string, string>;
@@ -184,9 +197,24 @@ async function main() {
   });
   check(bSpoof.error !== null, "insert with B's own organization id is refused too");
 
-  console.log("\nCheck 4 — crew C can read but not create, delete or change");
+  console.log("\nCheck 4 — assigned crew C can read but not create, delete or change");
+  // C sees the job only because task 1 is assigned to them.
   const cRead = await c.client.from("projects").select("id").eq("id", projectId);
   check(!cRead.error && cRead.data?.length === 1, "C reads A's job", cRead.error?.message);
+
+  // D has no assignment, so the same company membership shows them nothing.
+  const dProjects = await d.client.from("projects").select("id").eq("organization_id", orgA);
+  check(
+    !dProjects.error && (dProjects.data ?? []).length === 0,
+    "unassigned crew D reads 0 projects",
+    dProjects.error?.message ?? `got ${dProjects.data?.length} row(s)`,
+  );
+  const dTasks = await d.client.from("tasks").select("id").eq("organization_id", orgA);
+  check(
+    !dTasks.error && (dTasks.data ?? []).length === 0,
+    "unassigned crew D reads 0 tasks",
+    dTasks.error?.message ?? `got ${dTasks.data?.length} row(s)`,
+  );
 
   const cCreate = await c.client.rpc("create_project", {
     p_organization_id: orgA,
@@ -205,14 +233,25 @@ async function main() {
   const stillThere = await a.client.from("projects").select("id").eq("id", projectId);
   check(stillThere.data?.length === 1, "the job still exists for A");
 
+  // Crew share the authenticated role's column grant on status, so RLS is
+  // what must stop them: no error, but 0 rows.
   const cUpdate = await c.client
+    .from("tasks")
+    .update({ status: "done" })
+    .eq("id", firstTaskId)
+    .select("id");
+  check(!cUpdate.error && (cUpdate.data ?? []).length === 0, "C's task update touches 0 rows");
+  const taskAfter = await a.client.from("tasks").select("status").eq("id", firstTaskId);
+  check(taskAfter.data?.[0]?.status === "todo", "the task status is unchanged");
+
+  // Nothing in the app edits titles, so the update grant leaves the column
+  // out entirely — this is refused for any role, not just filtered.
+  const cTitle = await c.client
     .from("tasks")
     .update({ title: "Changed by crew" })
     .eq("id", firstTaskId)
     .select("id");
-  check(!cUpdate.error && (cUpdate.data ?? []).length === 0, "C's task update touches 0 rows");
-  const taskAfter = await a.client.from("tasks").select("title").eq("id", firstTaskId);
-  check(taskAfter.data?.[0]?.title === TASK_TITLES[0], "the task title is unchanged");
+  check(cTitle.error !== null, "a title update is refused outright (column grant)");
 
   console.log("\nCheck 5 — A cannot create a second company");
   const secondOrg = await a.client.rpc("create_organization", {
@@ -1264,6 +1303,162 @@ async function main() {
     p_capture_id: seenDraftId,
   });
   check(seenDraft.error !== null, "a draft cannot be marked seen (not ready)");
+
+  console.log("\nAssignment 1 — crew see exactly their assigned work");
+  // By now A's job holds four tasks: the three originals plus "Order
+  // flashing" from Review 3. C still holds only task 1.
+  const cTasks = await c.client.from("tasks").select("id").eq("project_id", projectId);
+  check(
+    !cTasks.error && cTasks.data?.length === 1 && cTasks.data[0].id === firstTaskId,
+    "C sees only the one task assigned to them",
+    cTasks.error?.message ?? `got ${cTasks.data?.length} row(s)`,
+  );
+  const aAllTasks = await a.client.from("tasks").select("id").eq("project_id", projectId);
+  check(
+    !aAllTasks.error && aAllTasks.data?.length === 4,
+    "owner A sees all four tasks",
+    aAllTasks.error?.message ?? `got ${aAllTasks.data?.length} row(s)`,
+  );
+  const dActivity = await d.client.from("activity").select("id").eq("organization_id", orgA);
+  check(
+    !dActivity.error && (dActivity.data ?? []).length === 0,
+    "unassigned crew D reads 0 activity rows",
+    dActivity.error?.message ?? `got ${dActivity.data?.length} row(s)`,
+  );
+  const dCaptureIns = await d.client.from("captures").insert({
+    organization_id: orgA,
+    project_id: projectId,
+    author_id: d.id,
+    idempotency_key: crypto.randomUUID(),
+  });
+  check(
+    dCaptureIns.error !== null,
+    "D cannot create a capture on a project with none of their work",
+  );
+
+  console.log("\nAssignment 2 — only owner and office move assignments");
+  const cReassign = await c.client.rpc("assign_task", {
+    p_task_id: firstTaskId,
+    p_assignee: d.id,
+  });
+  check(cReassign.error !== null, "crew C cannot call assign_task");
+  // The assignee_id column grant exists for assign_task's sake; for crew the
+  // RLS update policy still filters them to 0 rows before the guard fires.
+  const cDirectAssign = await c.client
+    .from("tasks")
+    .update({ assignee_id: d.id })
+    .eq("id", firstTaskId)
+    .select("id");
+  check(
+    !cDirectAssign.error && (cDirectAssign.data ?? []).length === 0,
+    "C's direct assignee_id update touches 0 rows",
+  );
+  const aDirectAssign = await a.client
+    .from("tasks")
+    .update({ assignee_id: d.id })
+    .eq("id", firstTaskId)
+    .select("id");
+  check(
+    aDirectAssign.error !== null,
+    "the owner's direct assignee_id update is refused by the guard trigger",
+  );
+  const bAssign = await b.client.rpc("assign_task", {
+    p_task_id: firstTaskId,
+    p_assignee: b.id,
+  });
+  check(bAssign.error !== null, "owner B cannot assign A's task");
+  const outsider = await a.client.rpc("assign_task", {
+    p_task_id: firstTaskId,
+    p_assignee: b.id,
+  });
+  check(outsider.error !== null, "assigning to someone outside the company is refused");
+  const stillC = await admin.from("tasks").select("assignee_id").eq("id", firstTaskId).single();
+  check(stillC.data?.assignee_id === c.id, "task 1 is still C's after the refused calls");
+
+  console.log("\nAssignment 3 — assigning shows a project; unassigning hides it");
+  const assignD = await a.client.rpc("assign_task", {
+    p_task_id: secondTaskId,
+    p_assignee: d.id,
+  });
+  check(assignD.error === null, "owner A assigns task 2 to D", assignD.error?.message);
+  const dSeesProject = await d.client.from("projects").select("id").eq("id", projectId);
+  check(
+    !dSeesProject.error && dSeesProject.data?.length === 1,
+    "D now sees the project",
+    dSeesProject.error?.message,
+  );
+  const dSeesTask = await d.client.from("tasks").select("id").eq("project_id", projectId);
+  check(
+    !dSeesTask.error && dSeesTask.data?.length === 1 && dSeesTask.data[0].id === secondTaskId,
+    "D sees only their own task, not C's",
+    dSeesTask.error?.message ?? `got ${dSeesTask.data?.length} row(s)`,
+  );
+  // Unassigning: p_assignee stays out of the call, so the function's null
+  // default does the clearing — the same shape the web app sends.
+  const unassignD = await a.client.rpc("assign_task", { p_task_id: secondTaskId });
+  check(unassignD.error === null, "owner A unassigns D", unassignD.error?.message);
+  const dHidden = await d.client.from("projects").select("id").eq("id", projectId);
+  check(
+    !dHidden.error && (dHidden.data ?? []).length === 0,
+    "the project is hidden from D again",
+    dHidden.error?.message ?? `got ${dHidden.data?.length} row(s)`,
+  );
+  const assignActivity = await admin
+    .from("activity")
+    .select("summary")
+    .eq("project_id", projectId)
+    .eq("type", "task_assigned");
+  check(
+    (assignActivity.data ?? []).some((r) => r.summary === "Owner A assigned a task") &&
+      (assignActivity.data ?? []).some((r) => r.summary === "Owner A unassigned a task") &&
+      (assignActivity.data ?? []).every((r) => !r.summary.includes(TASK_TITLES[1])),
+    "assignment activity names the actor, never the task",
+    `got ${JSON.stringify(assignActivity.data)}`,
+  );
+
+  console.log("\nAssignment 4 — owner/office lost nothing under the new rules");
+  const adminActivity = await admin.from("activity").select("id").eq("organization_id", orgA);
+  const ownerActivity = await a.client.from("activity").select("id").eq("organization_id", orgA);
+  check(
+    !ownerActivity.error &&
+      (adminActivity.data ?? []).length > 0 &&
+      ownerActivity.data?.length === adminActivity.data?.length,
+    "owner A reads every activity row the service role sees",
+    ownerActivity.error?.message ??
+      `owner got ${ownerActivity.data?.length}, service role ${adminActivity.data?.length}`,
+  );
+
+  console.log("\nAssignment 5 — unassigning C closes the door behind them");
+  const unassignC = await a.client.rpc("assign_task", { p_task_id: firstTaskId });
+  check(unassignC.error === null, "owner A unassigns C", unassignC.error?.message);
+  const cNoProjects = await c.client.from("projects").select("id").eq("organization_id", orgA);
+  check(
+    !cNoProjects.error && (cNoProjects.data ?? []).length === 0,
+    "C reads 0 projects after unassignment",
+    cNoProjects.error?.message ?? `got ${cNoProjects.data?.length} row(s)`,
+  );
+  const cNoTasks = await c.client.from("tasks").select("id").eq("organization_id", orgA);
+  check(
+    !cNoTasks.error && (cNoTasks.data ?? []).length === 0,
+    "C reads 0 tasks after unassignment",
+    cNoTasks.error?.message ?? `got ${cNoTasks.data?.length} row(s)`,
+  );
+  const cNoActivity = await c.client.from("activity").select("id").eq("organization_id", orgA);
+  check(
+    !cNoActivity.error && (cNoActivity.data ?? []).length === 0,
+    "C reads 0 activity rows after unassignment",
+    cNoActivity.error?.message ?? `got ${cNoActivity.data?.length} row(s)`,
+  );
+  const cNoCapture = await c.client.from("captures").insert({
+    organization_id: orgA,
+    project_id: projectId,
+    author_id: c.id,
+    idempotency_key: crypto.randomUUID(),
+  });
+  check(
+    cNoCapture.error !== null,
+    "C cannot create a capture on the project after unassignment",
+  );
 }
 
 async function cleanUp() {

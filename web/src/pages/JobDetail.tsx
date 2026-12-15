@@ -30,8 +30,14 @@ import {
   useClientMessages,
 } from "@/hooks/use-client-link";
 import { expenseTotals, useExpenses } from "@/hooks/use-expenses";
-import { addTask, canEditJobs, setTaskDone, useJob } from "@/hooks/use-jobs";
-import { useTeam } from "@/hooks/use-team";
+import {
+  addTask,
+  assignTask,
+  canEditJobs,
+  setTaskDone,
+  useJob,
+} from "@/hooks/use-jobs";
+import { useTeam, type TeamMember } from "@/hooks/use-team";
 import { friendlyRpcError } from "@/lib/auth-errors";
 import {
   formatDate,
@@ -40,6 +46,7 @@ import {
   formatPhone,
   telHref,
 } from "@/lib/format";
+import { markTasksSeen } from "@/lib/seen-tasks";
 import { cn } from "@/lib/utils";
 
 const CARD_LABEL_CLASS =
@@ -59,14 +66,29 @@ function BackLink() {
 
 export default function JobDetail() {
   const { id } = useParams();
-  const { membership } = useAuth();
+  const { user, membership } = useAuth();
   const canEdit = canEditJobs(membership?.role);
   const jobQuery = useJob(id);
+  const teamQuery = useTeam(membership?.organizationId);
   const [savingTaskId, setSavingTaskId] = useState<string | null>(null);
+  const [assigningTaskId, setAssigningTaskId] = useState<string | null>(null);
   const [taskError, setTaskError] = useState<string | null>(null);
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+
+  // Opening the project is what makes its tasks "seen": the Projects list
+  // badges whatever was assigned since this ran last (crew only).
+  const userId = user?.id;
+  const jobData = jobQuery.data;
+  useEffect(() => {
+    if (canEdit || userId === undefined || jobData == null) return;
+    markTasksSeen(
+      userId,
+      jobData.id,
+      jobData.tasks.map((task) => task.id),
+    );
+  }, [canEdit, userId, jobData]);
 
   if (jobQuery.isPending) {
     return (
@@ -113,6 +135,10 @@ export default function JobDetail() {
 
   const done = job.tasks.filter((task) => task.status === "done").length;
   const total = job.tasks.length;
+  const unassignedOpen = job.tasks.filter(
+    (task) => task.assigneeId === null && task.status !== "done",
+  ).length;
+  const team = teamQuery.data ?? [];
 
   async function handleToggle(taskId: string, nowDone: boolean) {
     setTaskError(null);
@@ -123,6 +149,17 @@ export default function JobDetail() {
       setTaskError(friendlyRpcError(error));
     }
     setSavingTaskId(null);
+  }
+
+  async function handleAssign(taskId: string, assigneeId: string | null) {
+    setTaskError(null);
+    setAssigningTaskId(taskId);
+    try {
+      await assignTask(taskId, assigneeId);
+    } catch (error) {
+      setTaskError(friendlyRpcError(error));
+    }
+    setAssigningTaskId(null);
   }
 
   async function handleAddTask(event: FormEvent<HTMLFormElement>) {
@@ -220,13 +257,28 @@ export default function JobDetail() {
 
       <section>
         <div className="mb-2 flex items-center justify-between gap-3">
-          <h2 className={CARD_LABEL_CLASS}>Tasks</h2>
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 className={CARD_LABEL_CLASS}>
+              {canEdit ? "Tasks" : "Your tasks"}
+            </h2>
+            {canEdit && unassignedOpen > 0 && (
+              <span className="inline-flex shrink-0 items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-400">
+                {unassignedOpen} unassigned
+              </span>
+            )}
+          </div>
           {total > 0 && (
             <span className="text-xs tabular-nums text-muted-foreground">
               {done} of {total} done
             </span>
           )}
         </div>
+        {canEdit && unassignedOpen > 0 && (
+          <p className="mb-2 text-xs text-muted-foreground">
+            Crew only see tasks assigned to them — assign these so they show
+            up for your team.
+          </p>
+        )}
         {total > 0 && (
           <Progress value={(done / total) * 100} className="mb-3 h-1.5" />
         )}
@@ -237,7 +289,9 @@ export default function JobDetail() {
         )}
         {total === 0 ? (
           <div className="rounded-2xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
-            No tasks on this project yet.
+            {canEdit
+              ? "No tasks on this project yet."
+              : "No tasks assigned to you on this project yet."}
           </div>
         ) : (
           <ul className="divide-y overflow-hidden rounded-2xl border bg-card">
@@ -249,6 +303,10 @@ export default function JobDetail() {
                 canEdit={canEdit}
                 saving={savingTaskId === task.id}
                 onToggle={(nowDone) => void handleToggle(task.id, nowDone)}
+                assigneeId={task.assigneeId}
+                members={team}
+                assigning={assigningTaskId === task.id}
+                onAssign={(assigneeId) => void handleAssign(task.id, assigneeId)}
               />
             ))}
           </ul>
@@ -645,12 +703,7 @@ function ActivityFeed({
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-center gap-2.5">
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-bold text-secondary-foreground">
-                  {name
-                    .split(/\s+/)
-                    .filter(Boolean)
-                    .slice(0, 2)
-                    .map((word) => word.charAt(0).toUpperCase())
-                    .join("") || "?"}
+                  {initialsOf(name)}
                 </span>
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-foreground">
@@ -791,19 +844,43 @@ function CaptureStatusChip({ capture }: { capture: CaptureListItem }) {
   );
 }
 
+function initialsOf(name: string): string {
+  return (
+    name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((word) => word.charAt(0).toUpperCase())
+      .join("") || "?"
+  );
+}
+
+function memberName(member: TeamMember): string {
+  return member.fullName ?? member.email ?? "Teammate";
+}
+
 function TaskRow({
   title,
   done,
   canEdit,
   saving,
   onToggle,
+  assigneeId,
+  members,
+  assigning,
+  onAssign,
 }: {
   title: string;
   done: boolean;
   canEdit: boolean;
   saving: boolean;
   onToggle: (nowDone: boolean) => void;
+  assigneeId: string | null;
+  members: TeamMember[];
+  assigning: boolean;
+  onAssign: (assigneeId: string | null) => void;
 }) {
+  const assignee = members.find((member) => member.userId === assigneeId);
   return (
     <li className="flex min-h-12 items-center gap-3 p-3.5">
       {canEdit && (
@@ -823,6 +900,34 @@ function TaskRow({
       >
         {title}
       </p>
+      {canEdit && (
+        <span className="flex shrink-0 items-center gap-1.5">
+          {assignee !== undefined && (
+            <span
+              className="flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-[10px] font-bold text-secondary-foreground"
+              aria-hidden="true"
+            >
+              {initialsOf(memberName(assignee))}
+            </span>
+          )}
+          <select
+            value={assigneeId ?? ""}
+            disabled={assigning}
+            onChange={(event) =>
+              onAssign(event.target.value === "" ? null : event.target.value)
+            }
+            aria-label={`Assignee for "${title}"`}
+            className="h-9 max-w-32 truncate rounded-full border bg-card px-2.5 text-xs font-medium text-foreground disabled:opacity-50"
+          >
+            <option value="">Unassigned</option>
+            {members.map((member) => (
+              <option key={member.userId} value={member.userId}>
+                {memberName(member)}
+              </option>
+            ))}
+          </select>
+        </span>
+      )}
     </li>
   );
 }

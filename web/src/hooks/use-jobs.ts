@@ -26,16 +26,24 @@ export interface JobListItem {
   targetDate: string | null;
   tasksDone: number;
   tasksTotal: number;
+  // Open tasks without an assignee — feeds the owner-side "needs assigning"
+  // hint. Always 0 for crew, who only ever receive their own tasks.
+  tasksUnassigned: number;
+  // Ids of the tasks this user can see. Crew get only their own, so the
+  // Projects list can spot newly assigned work by comparing against the ids
+  // they saw last time (lib/seen-tasks).
+  taskIds: string[];
   hasUnreadMessages: boolean;
 }
 
 async function fetchJobs(organizationId: string): Promise<JobListItem[]> {
   // Crew can't read client_messages, so RLS hands them an empty embed and
-  // the unread dot simply never shows for them.
+  // the unread dot simply never shows for them. The same applies to tasks:
+  // crew receive only the ones assigned to them.
   const { data, error } = await supabase
     .from("projects")
     .select(
-      "id, name, client_name, target_date, tasks(status), client_messages(read_at)",
+      "id, name, client_name, target_date, tasks(id, status, assignee_id), client_messages(read_at)",
     )
     .eq("organization_id", organizationId)
     .eq("status", "active")
@@ -48,6 +56,10 @@ async function fetchJobs(organizationId: string): Promise<JobListItem[]> {
     targetDate: row.target_date,
     tasksDone: row.tasks.filter((task) => task.status === "done").length,
     tasksTotal: row.tasks.length,
+    tasksUnassigned: row.tasks.filter(
+      (task) => task.assignee_id === null && task.status !== "done",
+    ).length,
+    taskIds: row.tasks.map((task) => task.id),
     hasUnreadMessages: row.client_messages.some(
       (message) => message.read_at === null,
     ),
@@ -68,6 +80,7 @@ export interface JobTask {
   title: string;
   status: string;
   position: number | null;
+  assigneeId: string | null;
 }
 
 export interface JobDetail {
@@ -86,7 +99,7 @@ async function fetchJob(jobId: string): Promise<JobDetail | null> {
   const { data, error } = await supabase
     .from("projects")
     .select(
-      "id, organization_id, name, address, client_name, client_phone, client_email, target_date, tasks(id, title, status, position)",
+      "id, organization_id, name, address, client_name, client_phone, client_email, target_date, tasks(id, title, status, position, assignee_id)",
     )
     .eq("id", jobId)
     .order("position", { referencedTable: "tasks", ascending: true })
@@ -103,7 +116,13 @@ async function fetchJob(jobId: string): Promise<JobDetail | null> {
     clientPhone: data.client_phone,
     clientEmail: data.client_email,
     targetDate: data.target_date,
-    tasks: data.tasks,
+    tasks: data.tasks.map((task) => ({
+      id: task.id,
+      title: task.title,
+      status: task.status,
+      position: task.position,
+      assigneeId: task.assignee_id,
+    })),
   };
 }
 
@@ -126,6 +145,25 @@ export async function setTaskDone(
     .eq("id", taskId);
   if (error) throw error;
   await queryClient.invalidateQueries({ queryKey: ["jobs"] });
+}
+
+// Assigning goes through the assign_task function, never a direct column
+// update: the database writes the activity entry and checks the assignee is
+// on the team. null unassigns (the argument is omitted; the function's
+// default is null).
+export async function assignTask(
+  taskId: string,
+  assigneeId: string | null,
+): Promise<void> {
+  const { error } = await supabase.rpc(
+    "assign_task",
+    assigneeId === null
+      ? { p_task_id: taskId }
+      : { p_task_id: taskId, p_assignee: assigneeId },
+  );
+  if (error) throw error;
+  await queryClient.invalidateQueries({ queryKey: ["jobs"] });
+  await queryClient.invalidateQueries({ queryKey: ["activity"] });
 }
 
 export async function addTask(input: {

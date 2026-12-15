@@ -678,6 +678,7 @@ export type Database = {
       }
       tasks: {
         Row: {
+          assignee_id: string | null
           created_at: string
           due_date: string | null
           id: string
@@ -689,6 +690,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          assignee_id?: string | null
           created_at?: string
           due_date?: string | null
           id?: string
@@ -699,6 +701,7 @@ export type Database = {
           title: string
         }
         Update: {
+          assignee_id?: string | null
           created_at?: string
           due_date?: string | null
           id?: string
@@ -731,6 +734,10 @@ export type Database = {
     }
     Functions: {
       accept_all_tier2: { Args: { p_capture_id: string }; Returns: undefined }
+      assign_task: {
+        Args: { p_assignee?: string; p_task_id: string }
+        Returns: undefined
+      }
       claim_capture: {
         Args: { p_capture_id: string }
         Returns: {

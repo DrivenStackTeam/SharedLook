@@ -12,10 +12,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/use-auth";
 import { canEditJobs } from "@/hooks/use-jobs";
+import { useTeam } from "@/hooks/use-team";
 import { friendlyRpcError } from "@/lib/auth-errors";
 import { fieldErrorsOf } from "@/lib/form-errors";
 import { queryClient } from "@/lib/query-client";
 import { supabase } from "@/lib/supabase";
+
+// A starting task as typed into the form. assigneeId "" means unassigned —
+// it never reaches the database; assignment happens through assign_task
+// after the project exists.
+interface TaskLine {
+  title: string;
+  assigneeId: string;
+}
 
 const LABEL_CLASS =
   "mb-1.5 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase";
@@ -39,16 +48,23 @@ function FieldError({ message }: { message: string | undefined }) {
 export default function JobNew() {
   const { membership } = useAuth();
   const navigate = useNavigate();
+  const teamQuery = useTeam(membership?.organizationId);
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const [targetDate, setTargetDate] = useState("");
   const [clientName, setClientName] = useState("");
   const [clientPhone, setClientPhone] = useState("");
   const [clientEmail, setClientEmail] = useState("");
-  const [tasks, setTasks] = useState<string[]>([]);
+  const [tasks, setTasks] = useState<TaskLine[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Set when the project was created but assigning a starting task failed:
+  // the project is kept, and the owner finishes assigning on its page.
+  const [createdWithUnassigned, setCreatedWithUnassigned] = useState<
+    string | null
+  >(null);
+  const team = teamQuery.data ?? [];
 
   const header = (
     <header className="mb-5">
@@ -74,9 +90,37 @@ export default function JobNew() {
     );
   }
 
-  function setTask(index: number, value: string) {
+  if (createdWithUnassigned !== null) {
+    return (
+      <div className="mx-auto w-full max-w-3xl">
+        {header}
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed bg-card p-10 text-center">
+          <p className="font-semibold text-foreground">Project created</p>
+          <p className="text-sm text-muted-foreground">
+            Some tasks couldn't be assigned. Open the project to assign them —
+            crew only see tasks assigned to them.
+          </p>
+          <Button asChild className="min-h-11 rounded-full px-5">
+            <Link to={`/projects/${createdWithUnassigned}`}>Open project</Link>
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  function setTaskTitle(index: number, value: string) {
     setTasks((current) =>
-      current.map((task, i) => (i === index ? value : task)),
+      current.map((task, i) =>
+        i === index ? { ...task, title: value } : task,
+      ),
+    );
+  }
+
+  function setTaskAssignee(index: number, value: string) {
+    setTasks((current) =>
+      current.map((task, i) =>
+        i === index ? { ...task, assigneeId: value } : task,
+      ),
     );
   }
 
@@ -97,7 +141,7 @@ export default function JobNew() {
       clientName,
       clientPhone,
       clientEmail,
-      tasks,
+      tasks: tasks.map((task) => task.title),
     });
     if (!parsed.success) {
       setErrors(fieldErrorsOf(parsed.error));
@@ -123,7 +167,43 @@ export default function JobNew() {
       return;
     }
 
+    // Assign the starting tasks now that they exist. create_project writes
+    // them in form order (position comes from the array's ordinality), so
+    // reading them back ordered by position lines them up with the form.
+    // A failure here never loses the project: the owner gets a notice and
+    // finishes assigning on the project page.
+    let assignFailed = false;
+    if (tasks.some((task) => task.assigneeId !== "")) {
+      const { data: createdTasks, error: tasksError } = await supabase
+        .from("tasks")
+        .select("id, position")
+        .eq("project_id", jobId)
+        .order("position", { ascending: true });
+      if (tasksError !== null) {
+        assignFailed = true;
+      } else {
+        for (const [index, line] of tasks.entries()) {
+          if (line.assigneeId === "") continue;
+          const taskId = createdTasks[index]?.id;
+          if (taskId === undefined) {
+            assignFailed = true;
+            continue;
+          }
+          const { error: assignError } = await supabase.rpc("assign_task", {
+            p_task_id: taskId,
+            p_assignee: line.assigneeId,
+          });
+          if (assignError !== null) assignFailed = true;
+        }
+      }
+    }
+
     await queryClient.invalidateQueries({ queryKey: ["jobs"] });
+    if (assignFailed) {
+      setSubmitting(false);
+      setCreatedWithUnassigned(jobId);
+      return;
+    }
     await navigate(`/projects/${jobId}`);
   }
 
@@ -229,9 +309,26 @@ export default function JobNew() {
                   <Input
                     aria-label={`Task ${String(index + 1)}`}
                     className="h-12"
-                    value={task}
-                    onChange={(event) => setTask(index, event.target.value)}
+                    value={task.title}
+                    onChange={(event) =>
+                      setTaskTitle(index, event.target.value)
+                    }
                   />
+                  <select
+                    aria-label={`Assignee for task ${String(index + 1)}`}
+                    value={task.assigneeId}
+                    onChange={(event) =>
+                      setTaskAssignee(index, event.target.value)
+                    }
+                    className="h-12 max-w-36 shrink-0 truncate rounded-md border bg-card px-2 text-sm text-foreground"
+                  >
+                    <option value="">Unassigned</option>
+                    {team.map((member) => (
+                      <option key={member.userId} value={member.userId}>
+                        {member.fullName ?? member.email ?? "Teammate"}
+                      </option>
+                    ))}
+                  </select>
                   <Button
                     type="button"
                     variant="ghost"
@@ -250,7 +347,12 @@ export default function JobNew() {
               variant="outline"
               className="min-h-11 gap-1.5 self-start rounded-full px-4"
               disabled={tasks.length >= 30}
-              onClick={() => setTasks((current) => [...current, ""])}
+              onClick={() =>
+                setTasks((current) => [
+                  ...current,
+                  { title: "", assigneeId: "" },
+                ])
+              }
             >
               <Plus className="size-4" />
               Add task

@@ -6,10 +6,19 @@ import { Progress } from "@/components/ui/progress";
 import { useAuth } from "@/hooks/use-auth";
 import { canEditJobs, useJobs, type JobListItem } from "@/hooks/use-jobs";
 import { formatDate } from "@/lib/format";
+import { countUnseenTasks } from "@/lib/seen-tasks";
 
 function taskCount(job: JobListItem) {
   if (job.tasksTotal === 0) return null;
   return `${String(job.tasksDone)} of ${String(job.tasksTotal)}`;
+}
+
+// Crew read: how much of their own work is still open. RLS hands crew only
+// the tasks assigned to them, so the totals are already theirs.
+function openTaskLabel(job: JobListItem) {
+  const open = job.tasksTotal - job.tasksDone;
+  if (open === 0) return "Nothing open for you";
+  return open === 1 ? "1 open task" : `${String(open)} open tasks`;
 }
 
 // Marks jobs with a client message nobody has opened yet. Opening the job
@@ -25,12 +34,45 @@ function UnreadDot({ show }: { show: boolean }) {
   );
 }
 
+// Crew only: tasks assigned since they last opened the project. Opening it
+// clears the badge (JobDetail stores what was seen).
+function NewTasksBadge({ show }: { show: boolean }) {
+  if (!show) return null;
+  return (
+    <span
+      className="inline-flex shrink-0 items-center rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold tracking-wide text-primary-foreground uppercase"
+      role="status"
+      aria-label="New tasks assigned to you"
+    >
+      New
+    </span>
+  );
+}
+
+// Owner and office only: open tasks nobody is assigned to. Crew can't see
+// unassigned work at all, so this is the nudge to hand it out.
+function UnassignedChip({ count }: { count: number }) {
+  if (count === 0) return null;
+  return (
+    <span className="inline-flex shrink-0 items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-400">
+      {count} unassigned
+    </span>
+  );
+}
+
 export default function Jobs() {
-  const { membership } = useAuth();
+  const { user, membership } = useAuth();
   const navigate = useNavigate();
   const canEdit = canEditJobs(membership?.role);
   const jobsQuery = useJobs(membership?.organizationId);
   const jobs = jobsQuery.data ?? [];
+
+  // Crew: badge projects with tasks assigned since their last visit.
+  const userId = user?.id;
+  function hasNewTasks(job: JobListItem): boolean {
+    if (canEdit || userId === undefined) return false;
+    return countUnseenTasks(userId, job.id, job.taskIds) > 0;
+  }
 
   return (
     <div className="mx-auto w-full max-w-3xl">
@@ -38,7 +80,9 @@ export default function Jobs() {
         <div>
           <h1 className="text-2xl font-bold text-foreground">Projects</h1>
           <p className="text-sm text-muted-foreground">
-            Every project your company is running.
+            {canEdit
+              ? "Every project your company is running."
+              : "The projects with work assigned to you."}
           </p>
         </div>
         {canEdit && jobs.length > 0 && (
@@ -73,7 +117,9 @@ export default function Jobs() {
           <Briefcase className="size-8 text-muted-foreground" />
           <p className="font-semibold text-foreground">No projects yet</p>
           <p className="text-sm text-muted-foreground">
-            Create your first project to start sending updates from the field.
+            {canEdit
+              ? "Create your first project to start sending updates from the field."
+              : "You'll see a project here as soon as work is assigned to you."}
           </p>
           {canEdit && (
             <Button
@@ -112,6 +158,7 @@ export default function Jobs() {
                       <span className="flex items-center gap-2">
                         {job.name}
                         <UnreadDot show={job.hasUnreadMessages} />
+                        <NewTasksBadge show={hasNewTasks(job)} />
                       </span>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
@@ -121,7 +168,11 @@ export default function Jobs() {
                       {job.targetDate !== null ? formatDate(job.targetDate) : "—"}
                     </td>
                     <td className="px-4 py-3">
-                      {job.tasksTotal === 0 ? (
+                      {!canEdit ? (
+                        <span className="text-xs whitespace-nowrap text-muted-foreground">
+                          {openTaskLabel(job)}
+                        </span>
+                      ) : job.tasksTotal === 0 ? (
                         <span className="text-xs text-muted-foreground">
                           No tasks yet
                         </span>
@@ -134,6 +185,7 @@ export default function Jobs() {
                           <span className="text-xs tabular-nums whitespace-nowrap text-muted-foreground">
                             {taskCount(job)}
                           </span>
+                          <UnassignedChip count={job.tasksUnassigned} />
                         </div>
                       )}
                     </td>
@@ -155,18 +207,24 @@ export default function Jobs() {
                     <p className="flex items-center gap-2 text-base font-semibold text-foreground">
                       <span className="truncate">{job.name}</span>
                       <UnreadDot show={job.hasUnreadMessages} />
+                      <NewTasksBadge show={hasNewTasks(job)} />
                     </p>
                     {job.clientName !== null && (
                       <p className="mt-0.5 truncate text-sm text-muted-foreground">
                         {job.clientName}
                       </p>
                     )}
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {job.targetDate !== null &&
-                        `Target: ${formatDate(job.targetDate)} · `}
-                      {taskCount(job) !== null
-                        ? `${String(taskCount(job))} tasks done`
-                        : "No tasks yet"}
+                    <p className="mt-1 flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-muted-foreground">
+                      <span>
+                        {job.targetDate !== null &&
+                          `Target: ${formatDate(job.targetDate)} · `}
+                        {!canEdit
+                          ? openTaskLabel(job)
+                          : taskCount(job) !== null
+                            ? `${String(taskCount(job))} tasks done`
+                            : "No tasks yet"}
+                      </span>
+                      {canEdit && <UnassignedChip count={job.tasksUnassigned} />}
                     </p>
                   </div>
                   <ChevronRight className="size-5 shrink-0 text-muted-foreground/50" />
