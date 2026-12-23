@@ -164,5 +164,7 @@ export {
 
 export { CONTAINS_MONEY } from "./money";
 
+export { normalizeActivationCode } from "./activation";
+
 // Generated from the live schema by `npm run db:types` at the repo root.
 export type * from "./database.types";

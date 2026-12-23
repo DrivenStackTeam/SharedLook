@@ -38,7 +38,7 @@ export default function SetPassword() {
       setError(friendlyAuthError(cause));
       return;
     }
-    await navigate("/projects", { replace: true });
+    await navigate("/home", { replace: true });
   }
 
   return (

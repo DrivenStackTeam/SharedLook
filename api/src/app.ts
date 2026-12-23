@@ -6,24 +6,19 @@ import express, {
   type Response,
 } from "express";
 
-import { capturesRouter, type CaptureAiDeps } from "./captures";
-import { publicRouter } from "./public";
 import type { AdminClient } from "./supabase";
-import { teammatesRouter } from "./teammates";
 
 export function createApp({
   webOrigin,
   supabase,
-  onCaptureSubmitted,
-  ai,
 }: {
   webOrigin: string;
   supabase: AdminClient;
-  onCaptureSubmitted?: (captureId: string) => void;
-  // index.ts always passes the real clients; tests that never hit the
-  // transcribe route may omit it and get the no-key behavior.
-  ai?: CaptureAiDeps;
 }) {
+  // The admin client is unused while the foodservice routes are being built;
+  // the routers that need it (links, invitations, platform) plug in here.
+  void supabase;
+
   const app = express();
 
   // Railway sits one proxy in front of us. Without this, every request
@@ -36,10 +31,6 @@ export function createApp({
   app.get("/health", (_req, res) => {
     res.json(healthResponseSchema.parse({ ok: true }));
   });
-
-  app.use(teammatesRouter(supabase));
-  app.use(capturesRouter(supabase, onCaptureSubmitted, ai));
-  app.use(publicRouter(supabase));
 
   // Express's own fallback answers with an HTML error page; the web app
   // expects { error } JSON everywhere. Exactly four parameters make Express

@@ -11,7 +11,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:rls": "tsx --env-file-if-exists=.env scripts/test-rls.ts",
-    "try:capture": "tsx --env-file-if-exists=.env scripts/try-capture.ts"
+    "platform:admin": "tsx --env-file-if-exists=.env scripts/platform.ts admin",
+    "platform:code": "tsx --env-file-if-exists=.env scripts/platform.ts code"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.73.0",

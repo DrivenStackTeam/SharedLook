@@ -55,7 +55,7 @@ export default function SignUp() {
   return (
     <AuthLayout
       title="Create your account"
-      subtitle="You'll name your company in the next step."
+      subtitle="One login for all your workspaces."
       footer={
         <>
           Already have an account?{" "}

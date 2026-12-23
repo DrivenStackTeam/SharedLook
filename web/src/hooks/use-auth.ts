@@ -4,18 +4,19 @@ import { useQuery } from "@tanstack/react-query";
 import { queryClient } from "@/lib/query-client";
 import { supabase } from "@/lib/supabase";
 
-export interface Membership {
-  organizationId: string;
-  organizationName: string;
-  trade: string | null;
+// One person can belong to several workspaces, with a role in each.
+export interface WorkspaceMembership {
+  workspaceId: string;
+  workspaceName: string;
+  workspaceStatus: string;
   role: string;
-  fullName: string | null;
+  isOwner: boolean;
 }
 
 const SESSION_KEY = ["auth", "session"] as const;
 
-export function membershipKey(userId: string | undefined) {
-  return ["membership", userId] as const;
+export function membershipsKey(userId: string | undefined) {
+  return ["memberships", userId] as const;
 }
 
 // One subscription for the whole app. The callback must only touch the query
@@ -49,21 +50,28 @@ export async function completePasswordChange(
   queryClient.setQueryData(SESSION_KEY, data.session);
 }
 
-async function fetchMembership(userId: string): Promise<Membership | null> {
+// RLS lets a person read their own membership rows in any workspace status,
+// so a pending workspace still counts as "has a workspace" and routing can
+// send them past onboarding.
+async function fetchMemberships(userId: string): Promise<WorkspaceMembership[]> {
   const { data, error } = await supabase
     .from("memberships")
-    .select("role, full_name, organizations(id, name, trade)")
-    .eq("user_id", userId)
-    .maybeSingle();
+    .select("workspace_id, role, is_owner, workspaces(id, name, status)")
+    .eq("user_id", userId);
   if (error) throw error;
-  if (!data || !data.organizations) return null;
-  return {
-    organizationId: data.organizations.id,
-    organizationName: data.organizations.name,
-    trade: data.organizations.trade,
-    role: data.role,
-    fullName: data.full_name,
-  };
+  return (data ?? []).flatMap((row) =>
+    row.workspaces === null
+      ? []
+      : [
+          {
+            workspaceId: row.workspaces.id,
+            workspaceName: row.workspaces.name,
+            workspaceStatus: row.workspaces.status,
+            role: row.role,
+            isOwner: row.is_owner,
+          },
+        ],
+  );
 }
 
 export function useAuth() {
@@ -81,20 +89,19 @@ export function useAuth() {
   const userId = user?.id;
   const mustChangeFlag: unknown = user?.user_metadata["must_change_password"];
 
-  const membershipQuery = useQuery({
-    queryKey: membershipKey(userId),
+  const membershipsQuery = useQuery({
+    queryKey: membershipsKey(userId),
     enabled: userId !== undefined,
-    queryFn: () =>
-      userId === undefined ? null : fetchMembership(userId),
+    queryFn: () => (userId === undefined ? [] : fetchMemberships(userId)),
   });
 
   return {
     user,
     mustChangePassword: mustChangeFlag === true,
-    membership: membershipQuery.data ?? null,
+    memberships: membershipsQuery.data ?? [],
     isLoading:
       sessionQuery.isPending ||
-      (userId !== undefined && membershipQuery.isPending),
+      (userId !== undefined && membershipsQuery.isPending),
     signOut,
   };
 }
