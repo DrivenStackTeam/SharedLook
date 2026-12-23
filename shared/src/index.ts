@@ -166,5 +166,27 @@ export { CONTAINS_MONEY } from "./money";
 
 export { normalizeActivationCode } from "./activation";
 
+export {
+  US_STATES,
+  BUSINESS_ACTIVITIES,
+  activateWorkspaceBodySchema,
+  activateWorkspaceResponseSchema,
+  type ActivateWorkspaceBody,
+  type ActivateWorkspaceResponse,
+} from "./workspace";
+
+export {
+  WORKSPACE_PLANS,
+  suspendWorkspaceBodySchema,
+  createActivationCodeBodySchema,
+  type SuspendWorkspaceBody,
+  type CreateActivationCodeBody,
+  type PlatformWorkspaceRow,
+  type PlatformWorkspaceDetail,
+  type PlatformActivationCodeRow,
+  type CreatedActivationCode,
+  type PlatformAuditRow,
+} from "./platform";
+
 // Generated from the live schema by `npm run db:types` at the repo root.
 export type * from "./database.types";

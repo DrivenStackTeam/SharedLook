@@ -19,6 +19,27 @@ export function membershipsKey(userId: string | undefined) {
   return ["memberships", userId] as const;
 }
 
+// The workspace last visited through /w/:workspaceId, remembered across
+// visits so "/" can go straight back to it.
+const ACTIVE_WORKSPACE_KEY = "sharedlook.active-workspace";
+
+export function rememberActiveWorkspace(workspaceId: string): void {
+  try {
+    localStorage.setItem(ACTIVE_WORKSPACE_KEY, workspaceId);
+  } catch {
+    // Private browsing can refuse storage; routing then falls back to the
+    // first membership, which is fine.
+  }
+}
+
+export function storedActiveWorkspace(): string | null {
+  try {
+    return localStorage.getItem(ACTIVE_WORKSPACE_KEY);
+  } catch {
+    return null;
+  }
+}
+
 // One subscription for the whole app. The callback must only touch the query
 // cache: awaiting another Supabase call inside it deadlocks the client.
 supabase.auth.onAuthStateChange((_event, session) => {
@@ -29,31 +50,20 @@ supabase.auth.onAuthStateChange((_event, session) => {
 // user on this browser never sees the previous user's data.
 export async function signOut(): Promise<void> {
   await supabase.auth.signOut();
+  try {
+    localStorage.removeItem(ACTIVE_WORKSPACE_KEY);
+  } catch {
+    // Nothing to clean if storage is unavailable.
+  }
   queryClient.clear();
-}
-
-// Called from the set-password screen. The refresh matters: the access token
-// issued at login still carries must_change_password=true, and the fresh
-// session must be in the cache before the page navigates, or the route guard
-// reads the stale one and bounces straight back to /set-password.
-export async function completePasswordChange(
-  newPassword: string,
-): Promise<void> {
-  const { error } = await supabase.auth.updateUser({
-    password: newPassword,
-    data: { must_change_password: false },
-  });
-  if (error) throw error;
-
-  const { data, error: refreshError } = await supabase.auth.refreshSession();
-  if (refreshError) throw refreshError;
-  queryClient.setQueryData(SESSION_KEY, data.session);
 }
 
 // RLS lets a person read their own membership rows in any workspace status,
 // so a pending workspace still counts as "has a workspace" and routing can
-// send them past onboarding.
-async function fetchMemberships(userId: string): Promise<WorkspaceMembership[]> {
+// send them to the activation step.
+async function fetchMemberships(
+  userId: string,
+): Promise<WorkspaceMembership[]> {
   const { data, error } = await supabase
     .from("memberships")
     .select("workspace_id, role, is_owner, workspaces(id, name, status)")
@@ -74,6 +84,41 @@ async function fetchMemberships(userId: string): Promise<WorkspaceMembership[]> 
   );
 }
 
+// Everyone signed in gets a profile row. It is created here, from the name
+// typed at sign-up (kept in user_metadata), the first time the app loads
+// with a verified session and finds none. ignoreDuplicates makes the insert
+// safe to race: a second tab or a re-render just does nothing.
+async function ensureProfile(userId: string, fallbackName: string) {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("user_id, full_name")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw error;
+  if (data !== null) return data;
+
+  const { error: insertError } = await supabase
+    .from("profiles")
+    .upsert(
+      { user_id: userId, full_name: fallbackName },
+      { onConflict: "user_id", ignoreDuplicates: true },
+    );
+  if (insertError) throw insertError;
+  return { user_id: userId, full_name: fallbackName };
+}
+
+// The membership routing considers "active": the remembered workspace if the
+// person still belongs to it, otherwise their first one.
+export function useActiveMembership(): WorkspaceMembership | null {
+  const { memberships } = useAuth();
+  const stored = storedActiveWorkspace();
+  return (
+    memberships.find((m) => m.workspaceId === stored) ??
+    memberships[0] ??
+    null
+  );
+}
+
 export function useAuth() {
   const sessionQuery = useQuery({
     queryKey: SESSION_KEY,
@@ -87,21 +132,39 @@ export function useAuth() {
 
   const user = sessionQuery.data?.user ?? null;
   const userId = user?.id;
-  const mustChangeFlag: unknown = user?.user_metadata["must_change_password"];
+  const emailVerified = user?.email_confirmed_at != null;
 
   const membershipsQuery = useQuery({
     queryKey: membershipsKey(userId),
-    enabled: userId !== undefined,
+    enabled: userId !== undefined && emailVerified,
     queryFn: () => (userId === undefined ? [] : fetchMemberships(userId)),
   });
 
+  const metadataName: unknown = user?.user_metadata["full_name"];
+  const fallbackName =
+    typeof metadataName === "string" && metadataName.trim() !== ""
+      ? metadataName.trim()
+      : (user?.email ?? "Member");
+
+  useQuery({
+    queryKey: ["profile", userId],
+    enabled: userId !== undefined && emailVerified,
+    staleTime: Infinity,
+    queryFn: () =>
+      userId === undefined
+        ? null
+        : ensureProfile(userId, fallbackName),
+  });
+
+  const memberships = membershipsQuery.data ?? [];
+
   return {
     user,
-    mustChangePassword: mustChangeFlag === true,
-    memberships: membershipsQuery.data ?? [],
+    emailVerified,
+    memberships,
     isLoading:
       sessionQuery.isPending ||
-      (userId !== undefined && membershipsQuery.isPending),
+      (userId !== undefined && emailVerified && membershipsQuery.isPending),
     signOut,
   };
 }

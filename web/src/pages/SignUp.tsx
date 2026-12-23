@@ -1,142 +1,176 @@
 import { useState, type FormEvent } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 
-import AuthLayout from "@/components/layout/AuthLayout";
+import Screen from "@/components/layout/Screen";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Field,
+  PasswordChecklist,
+  PasswordField,
+  passwordMeetsRules,
+} from "@/components/ui/field";
+import { Note } from "@/components/ui/note";
+import { StepHeader } from "@/components/ui/step-header";
 import { friendlyAuthError } from "@/lib/auth-errors";
+import { config } from "@/lib/config";
 import { supabase } from "@/lib/supabase";
 
-const LABEL_CLASS =
-  "mb-1.5 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase";
-
 export default function SignUp() {
-  const [fullName, setFullName] = useState("");
+  const navigate = useNavigate();
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [agreed, setAgreed] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [showPasswordErrors, setShowPasswordErrors] = useState(false);
+  const [noteError, setNoteError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(null);
-    setNotice(null);
-    if (fullName.trim() === "") {
-      setError("Tell us your name.");
-      return;
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (submitting) return;
+
+    const next: Record<string, string> = {};
+    if (firstName.trim() === "") next["firstName"] = "Enter your first name.";
+    if (lastName.trim() === "") next["lastName"] = "Enter your last name.";
+    if (email.trim() === "") next["email"] = "Enter your email address.";
+    if (!agreed) {
+      next["terms"] =
+        "Agree to the Terms of Service and Privacy Policy to continue.";
     }
-    if (password.length < 8) {
-      setError("Use a password of at least 8 characters.");
-      return;
-    }
+    const passwordOk = passwordMeetsRules(password);
+    setShowPasswordErrors(!passwordOk);
+    setErrors(next);
+    setNoteError("");
+    if (Object.keys(next).length > 0 || !passwordOk) return;
 
     setSubmitting(true);
-    const { data, error: signUpError } = await supabase.auth.signUp({
-      email: email.trim(),
-      password,
-      options: { data: { full_name: fullName.trim() } },
-    });
-    setSubmitting(false);
-
-    if (signUpError) {
-      setError(friendlyAuthError(signUpError));
-      return;
+    try {
+      const fullName = `${firstName.trim()} ${lastName.trim()}`.trim();
+      const { error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        options: {
+          data: { full_name: fullName },
+          emailRedirectTo: `${window.location.origin}/`,
+        },
+      });
+      if (error !== null) {
+        setNoteError(friendlyAuthError(error));
+        return;
+      }
+      sessionStorage.setItem("sharedlook.pending-email", email.trim());
+      navigate("/verify", { state: { email: email.trim() } });
+    } finally {
+      setSubmitting(false);
     }
-    if (!data.session) {
-      // Only happens if email confirmation is turned on in Supabase.
-      setNotice("Account created. Confirm your email, then log in.");
-    }
-    // With a session, the auth listener updates the cache and the route
-    // guard moves straight on to company setup.
   }
 
   return (
-    <AuthLayout
-      title="Create your account"
-      subtitle="One login for all your workspaces."
+    <Screen
+      top={<StepHeader step={1} onBack={() => navigate("/login")} />}
       footer={
-        <>
-          Already have an account?{" "}
-          <Link
-            to="/login"
-            className="font-semibold text-foreground underline underline-offset-4"
+        <div className="flex flex-col gap-4">
+          <Button
+            type="submit"
+            form="signup-form"
+            disabled={submitting}
+            className="w-full"
           >
-            Log in
-          </Link>
-        </>
+            {submitting ? "Creating account…" : "Create account"}
+          </Button>
+          <p className="text-center text-secondary text-grey">
+            Already have an account?{" "}
+            <Link to="/login" className="text-link-sm text-deep-green">
+              Sign in
+            </Link>
+          </p>
+        </div>
       }
     >
-      <form
-        onSubmit={(event) => void handleSubmit(event)}
-        className="flex flex-col gap-4"
-        noValidate
-      >
-        <div>
-          <Label htmlFor="fullName" className={LABEL_CLASS}>
-            Full name
-          </Label>
-          <Input
-            id="fullName"
-            autoComplete="name"
-            className="h-12"
-            value={fullName}
-            onChange={(event) => setFullName(event.target.value)}
-            required
-          />
-        </div>
-        <div>
-          <Label htmlFor="email" className={LABEL_CLASS}>
-            Email
-          </Label>
-          <Input
-            id="email"
-            type="email"
-            autoComplete="email"
-            className="h-12"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            required
-          />
-        </div>
-        <div>
-          <Label htmlFor="password" className={LABEL_CLASS}>
-            Password
-          </Label>
-          <Input
-            id="password"
-            type="password"
-            autoComplete="new-password"
-            className="h-12"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            minLength={8}
-            required
-          />
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            At least 8 characters.
-          </p>
-        </div>
-        {error !== null && (
-          <p role="alert" className="text-sm font-medium text-destructive">
-            {error}
-          </p>
+      <form id="signup-form" onSubmit={(e) => void handleSubmit(e)} noValidate>
+        <h1 className="text-display text-ink">Create your account</h1>
+        <p className="mt-2 text-body-lg text-body">
+          One login for all your workspaces.
+        </p>
+
+        {noteError !== "" && (
+          <Note tone="error" className="mt-5">
+            {noteError}
+          </Note>
         )}
-        {notice !== null && (
-          <p role="status" className="text-sm font-medium text-foreground">
-            {notice}
-          </p>
+
+        <div className="mt-6 grid grid-cols-2 gap-3">
+          <Field
+            label="First name"
+            autoComplete="given-name"
+            value={firstName}
+            onChange={(e) => setFirstName(e.target.value)}
+            error={errors["firstName"]}
+          />
+          <Field
+            label="Last name"
+            autoComplete="family-name"
+            value={lastName}
+            onChange={(e) => setLastName(e.target.value)}
+            error={errors["lastName"]}
+          />
+        </div>
+        <Field
+          label="Email"
+          type="email"
+          autoComplete="email"
+          placeholder="you@company.com"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          error={errors["email"]}
+          className="mt-5"
+        />
+        <PasswordField
+          label="Password"
+          autoComplete="new-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          className="mt-5"
+        />
+        <div className="mt-3">
+          <PasswordChecklist value={password} showErrors={showPasswordErrors} />
+        </div>
+
+        <label className="mt-6 flex items-start gap-3">
+          <Checkbox
+            checked={agreed}
+            onCheckedChange={(checked) => setAgreed(checked === true)}
+            aria-invalid={errors["terms"] !== undefined}
+          />
+          <span className="text-secondary text-body">
+            I agree to the{" "}
+            <a
+              href={config.termsUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="text-link-sm text-deep-green underline"
+            >
+              Terms of Service
+            </a>{" "}
+            and acknowledge the{" "}
+            <a
+              href={config.privacyUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="text-link-sm text-deep-green underline"
+            >
+              Privacy Policy
+            </a>
+            .
+          </span>
+        </label>
+        {errors["terms"] !== undefined && (
+          <p className="mt-2 text-caption text-error">{errors["terms"]}</p>
         )}
-        <Button
-          type="submit"
-          size="lg"
-          disabled={submitting}
-          className="h-13 w-full rounded-full text-base font-semibold"
-        >
-          {submitting ? "Creating account…" : "Create account"}
-        </Button>
       </form>
-    </AuthLayout>
+    </Screen>
   );
 }

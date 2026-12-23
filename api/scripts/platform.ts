@@ -14,14 +14,18 @@
 // against a stale .env, the script refuses to run when SUPABASE_URL doesn't
 // match the project the Supabase CLI is linked to.
 
-import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { createClient } from "@supabase/supabase-js";
-import { normalizeActivationCode, type Database } from "@sharedlook/shared";
+import { type Database } from "@sharedlook/shared";
+
+import {
+  generateActivationCode,
+  hashActivationCode,
+} from "../src/activation-codes";
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -99,23 +103,6 @@ async function addAdmin(): Promise<void> {
 // code --label "<label>" [--plan pilot] [--seats 20] [--uses 1] [--days 30]
 // ---------------------------------------------------------------------------
 
-// No 0/O, 1/I/L: an activation code gets read out loud over the phone.
-// 31 characters × 12 positions ≈ 60 random bits.
-const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-
-function generateCode(): string {
-  const chars: string[] = [];
-  while (chars.length < 12) {
-    // Rejection sampling keeps the distribution uniform: 248 = 8 × 31, so a
-    // byte below 248 maps evenly onto the alphabet and anything above is
-    // thrown away instead of skewing toward the first characters.
-    const [byte] = randomBytes(1);
-    if (byte < 248) chars.push(CODE_ALPHABET[byte % CODE_ALPHABET.length]);
-  }
-  const groups = [chars.slice(0, 4), chars.slice(4, 8), chars.slice(8, 12)];
-  return `SLK-${groups.map((g) => g.join("")).join("-")}`;
-}
-
 function parsePositiveInt(value: string | undefined, name: string, fallback: number): number {
   if (value === undefined) return fallback;
   const parsed = Number(value);
@@ -146,8 +133,8 @@ async function createCode(): Promise<void> {
   const days = parsePositiveInt(values.days, "days", 30);
   const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
 
-  const code = generateCode();
-  const hash = createHash("sha256").update(normalizeActivationCode(code)).digest("hex");
+  const code = generateActivationCode();
+  const hash = hashActivationCode(code);
 
   const { data, error } = await admin.rpc("platform_create_activation_code", {
     // PostgREST takes bytea as a \x-prefixed hex string.

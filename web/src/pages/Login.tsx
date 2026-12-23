@@ -1,103 +1,145 @@
+import { Lock, Mail } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 
-import AuthLayout from "@/components/layout/AuthLayout";
+import Screen from "@/components/layout/Screen";
+import { LogoLockup } from "@/components/logo";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field, PasswordField } from "@/components/ui/field";
+import { Note } from "@/components/ui/note";
 import { friendlyAuthError } from "@/lib/auth-errors";
 import { supabase } from "@/lib/supabase";
 
-const LABEL_CLASS =
-  "mb-1.5 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase";
+const TOO_MANY_MESSAGE =
+  "Too many attempts. For your security, sign-in is paused for 15 minutes. You can reset your password now.";
+
+function codeOf(error: unknown): string | undefined {
+  if (typeof error === "object" && error !== null && "code" in error) {
+    const { code } = error as { code?: unknown };
+    return typeof code === "string" ? code : undefined;
+  }
+  return undefined;
+}
 
 export default function Login() {
+  const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [noteError, setNoteError] = useState("");
+  const [tooMany, setTooMany] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(null);
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (submitting) return;
 
-    setSubmitting(true);
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
-    setSubmitting(false);
-
-    if (signInError) {
-      setError(friendlyAuthError(signInError));
+    if (tooMany) {
+      navigate("/reset", { state: { email } });
       return;
     }
-    // The auth listener updates the cache; the route guard takes it from here.
+
+    const missingEmail = email.trim() === "";
+    const missingPassword = password === "";
+    setEmailError(missingEmail ? "Enter your email address." : "");
+    setPasswordError(missingPassword ? "Enter your password." : "");
+    setNoteError("");
+    if (missingEmail || missingPassword) return;
+
+    setSubmitting(true);
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+      if (error !== null) {
+        const code = codeOf(error);
+        if (code === "email_not_confirmed") {
+          sessionStorage.setItem("sharedlook.pending-email", email.trim());
+          navigate("/verify", { state: { email: email.trim() } });
+          return;
+        }
+        if (code === "over_request_rate_limit") {
+          setTooMany(true);
+          return;
+        }
+        setNoteError(friendlyAuthError(error));
+        return;
+      }
+      navigate("/", { replace: true });
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
-    <AuthLayout
-      title="Log in"
-      subtitle="Welcome back."
+    <Screen
       footer={
-        <>
-          New here?{" "}
-          <Link
-            to="/signup"
-            className="font-semibold text-foreground underline underline-offset-4"
-          >
-            Create an account
-          </Link>
-        </>
+        <div className="flex flex-col gap-4">
+          <Button asChild variant="secondary" className="w-full">
+            <Link to="/signup">Create an account</Link>
+          </Button>
+          <p className="text-center text-secondary text-grey">
+            Have an invitation?{" "}
+            <Link to="/invite" className="text-link-sm text-deep-green">
+              Accept invitation
+            </Link>
+          </p>
+        </div>
       }
     >
-      <form
-        onSubmit={(event) => void handleSubmit(event)}
-        className="flex flex-col gap-4"
-        noValidate
-      >
-        <div>
-          <Label htmlFor="email" className={LABEL_CLASS}>
-            Email
-          </Label>
-          <Input
-            id="email"
-            type="email"
-            autoComplete="email"
-            className="h-12"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            required
-          />
-        </div>
-        <div>
-          <Label htmlFor="password" className={LABEL_CLASS}>
-            Password
-          </Label>
-          <Input
-            id="password"
-            type="password"
-            autoComplete="current-password"
-            className="h-12"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            required
-          />
-        </div>
-        {error !== null && (
-          <p role="alert" className="text-sm font-medium text-destructive">
-            {error}
-          </p>
+      <form onSubmit={(e) => void handleSubmit(e)} noValidate>
+        <LogoLockup className="mt-6" />
+        <h1 className="mt-11 text-display text-ink">Sign in</h1>
+
+        {noteError !== "" && (
+          <Note tone="error" className="mt-6">
+            {noteError}
+          </Note>
         )}
+        {tooMany && (
+          <Note tone="warning" className="mt-6">
+            {TOO_MANY_MESSAGE}
+          </Note>
+        )}
+
+        <Field
+          label="Email"
+          type="email"
+          autoComplete="email"
+          placeholder="you@company.com"
+          leadingIcon={<Mail strokeWidth={1.75} />}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          error={emailError}
+          className="mt-8"
+        />
+        <PasswordField
+          label="Password"
+          autoComplete="current-password"
+          placeholder="Enter your password"
+          leadingIcon={<Lock strokeWidth={1.75} />}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          error={passwordError}
+          className="mt-6"
+        />
+
+        <div className="mt-4 flex justify-end">
+          <Link to="/reset" className="text-link-sm text-deep-green">
+            Forgot password?
+          </Link>
+        </div>
+
         <Button
           type="submit"
-          size="lg"
           disabled={submitting}
-          className="h-13 w-full rounded-full text-base font-semibold"
+          className="mt-6 w-full"
         >
-          {submitting ? "Logging in…" : "Log in"}
+          {tooMany ? "Reset password" : submitting ? "Signing in…" : "Sign in"}
         </Button>
       </form>
-    </AuthLayout>
+    </Screen>
   );
 }

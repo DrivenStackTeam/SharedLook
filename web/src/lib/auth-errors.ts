@@ -2,11 +2,12 @@
 // logging in or creating a company. Raw error objects never reach the UI.
 
 const authMessages: Record<string, string> = {
-  invalid_credentials: "Wrong email or password.",
-  user_already_exists: "That email already has an account — log in instead.",
-  email_exists: "That email already has an account — log in instead.",
+  invalid_credentials:
+    "That email and password don’t match. Try again or reset your password.",
+  user_already_exists: "That email already has an account — sign in instead.",
+  email_exists: "That email already has an account — sign in instead.",
   weak_password: "That password is too weak — use at least 8 characters.",
-  validation_failed: "That doesn't look like a valid email address.",
+  validation_failed: "That doesn’t look like a valid email address.",
   over_request_rate_limit: "Too many attempts — wait a minute and try again.",
   signup_disabled: "Sign-ups are switched off right now.",
 };

@@ -61,6 +61,26 @@ export async function apiPostPublic<T>(path: string, body: unknown): Promise<T> 
   return parseResponse<T>(response);
 }
 
+// GET on our own API as the signed-in user.
+export async function apiGet<T>(path: string): Promise<T> {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (token === undefined) {
+    throw new ApiError(401, "Your session has expired — log in again.");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${config.apiUrl}${path}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    throw new ApiError(0, NETWORK_MESSAGE);
+  }
+
+  return parseResponse<T>(response);
+}
+
 // DELETE on our own API as the signed-in user, same session handling as
 // apiPost. No body: everything the API needs is in the path.
 export async function apiDelete<T>(path: string): Promise<T> {

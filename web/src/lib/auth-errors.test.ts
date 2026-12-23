@@ -5,16 +5,16 @@ import { friendlyAuthError, friendlyRpcError } from "./auth-errors";
 describe("friendlyAuthError", () => {
   it("maps a wrong password", () => {
     expect(friendlyAuthError({ code: "invalid_credentials", status: 400 })).toBe(
-      "Wrong email or password.",
+      "That email and password don’t match. Try again or reset your password.",
     );
   });
 
   it("maps an email that already has an account", () => {
     expect(friendlyAuthError({ code: "user_already_exists" })).toBe(
-      "That email already has an account — log in instead.",
+      "That email already has an account — sign in instead.",
     );
     expect(friendlyAuthError({ code: "email_exists" })).toBe(
-      "That email already has an account — log in instead.",
+      "That email already has an account — sign in instead.",
     );
   });
 

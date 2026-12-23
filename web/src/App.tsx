@@ -1,47 +1,149 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router";
 
-import Home from "@/pages/Home";
+import { ToastProvider } from "@/components/ui/toast";
+import Invite from "@/pages/Invite";
 import Login from "@/pages/Login";
-import SetPassword from "@/pages/SetPassword";
+import ResetNew from "@/pages/ResetNew";
+import ResetRequest from "@/pages/ResetRequest";
 import SignUp from "@/pages/SignUp";
-import { Guard } from "@/routes/guards";
+import Verify from "@/pages/Verify";
+import Workspace from "@/pages/Workspace";
+import Activate from "@/pages/onboarding/Activate";
+import ActivateCode from "@/pages/onboarding/ActivateCode";
+import Activities from "@/pages/onboarding/Activities";
+import Company from "@/pages/onboarding/Company";
+import CreateWorkspace from "@/pages/onboarding/CreateWorkspace";
+import OnboardingLayout from "@/pages/onboarding/OnboardingLayout";
+import Ready from "@/pages/onboarding/Ready";
+import { Guard, RootRedirect } from "@/routes/guards";
+
+// Teresa's admin area: its own chunk, fetched only when /platform is opened.
+const PlatformRoutes = lazy(() => import("@/pages/platform/PlatformRoutes"));
 
 export default function App() {
   return (
-    <Routes>
-      <Route
-        path="/signup"
-        element={
-          <Guard area="public">
-            <SignUp />
-          </Guard>
-        }
-      />
-      <Route
-        path="/login"
-        element={
-          <Guard area="public">
-            <Login />
-          </Guard>
-        }
-      />
-      <Route
-        path="/set-password"
-        element={
-          <Guard area="set-password">
-            <SetPassword />
-          </Guard>
-        }
-      />
-      <Route
-        path="/home"
-        element={
-          <Guard area="app">
-            <Home />
-          </Guard>
-        }
-      />
-      <Route path="*" element={<Navigate to="/home" replace />} />
-    </Routes>
+    <ToastProvider>
+      <Routes>
+        <Route path="/" element={<RootRedirect />} />
+
+        <Route
+          path="/login"
+          element={
+            <Guard area="public">
+              <Login />
+            </Guard>
+          }
+        />
+        <Route
+          path="/signup"
+          element={
+            <Guard area="public">
+              <SignUp />
+            </Guard>
+          }
+        />
+        <Route
+          path="/invite"
+          element={
+            <Guard area="public">
+              <Invite />
+            </Guard>
+          }
+        />
+
+        <Route
+          path="/verify"
+          element={
+            <Guard area="verify">
+              <Verify />
+            </Guard>
+          }
+        />
+
+        <Route
+          path="/reset"
+          element={
+            <Guard area="reset">
+              <ResetRequest />
+            </Guard>
+          }
+        />
+        <Route
+          path="/reset/new"
+          element={
+            <Guard area="reset">
+              <ResetNew />
+            </Guard>
+          }
+        />
+
+        <Route
+          path="/onboarding/new"
+          element={
+            <Guard area="onboarding">
+              <CreateWorkspace />
+            </Guard>
+          }
+        />
+
+        {/* Company details and activities share a draft via OnboardingLayout. */}
+        <Route
+          element={
+            <Guard area="onboarding">
+              <OnboardingLayout />
+            </Guard>
+          }
+        >
+          <Route path="/onboarding/company" element={<Company />} />
+          <Route path="/onboarding/activities" element={<Activities />} />
+        </Route>
+
+        <Route
+          path="/onboarding/activate"
+          element={
+            <Guard area="activate">
+              <Activate />
+            </Guard>
+          }
+        />
+        <Route
+          path="/onboarding/activate/code"
+          element={
+            <Guard area="activate">
+              <ActivateCode />
+            </Guard>
+          }
+        />
+        <Route
+          path="/onboarding/ready"
+          element={
+            <Guard area="workspace">
+              <Ready />
+            </Guard>
+          }
+        />
+
+        <Route
+          path="/w/:workspaceId"
+          element={
+            <Guard area="workspace">
+              <Workspace />
+            </Guard>
+          }
+        />
+
+        <Route
+          path="/platform/*"
+          element={
+            <Suspense fallback={null}>
+              <PlatformRoutes />
+            </Suspense>
+          }
+        />
+
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </ToastProvider>
   );
 }

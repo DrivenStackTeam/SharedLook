@@ -6,6 +6,8 @@ export interface WebConfig {
   supabaseUrl: string;
   supabasePublishableKey: string;
   apiUrl: string;
+  termsUrl: string;
+  privacyUrl: string;
   voiceEnabled: boolean;
 }
 
@@ -22,6 +24,9 @@ function readConfig(): WebConfig {
     supabaseUrl: read("VITE_SUPABASE_URL"),
     supabasePublishableKey: read("VITE_SUPABASE_PUBLISHABLE_KEY"),
     apiUrl: read("VITE_API_URL"),
+    // Shown as links on the sign-up screen's required consent checkbox.
+    termsUrl: read("VITE_TERMS_URL"),
+    privacyUrl: read("VITE_PRIVACY_URL"),
     // Optional: voice recording stays on unless it's turned off explicitly.
     voiceEnabled:
       (import.meta.env["VITE_VOICE_ENABLED"] as string | undefined) !==
