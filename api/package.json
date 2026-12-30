@@ -12,7 +12,8 @@
     "test": "vitest run",
     "test:rls": "tsx --env-file-if-exists=.env scripts/test-rls.ts",
     "platform:admin": "tsx --env-file-if-exists=.env scripts/platform.ts admin",
-    "platform:code": "tsx --env-file-if-exists=.env scripts/platform.ts code"
+    "platform:code": "tsx --env-file-if-exists=.env scripts/platform.ts code",
+    "demo:seed": "tsx --env-file-if-exists=.env scripts/demo-seed.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.73.0",

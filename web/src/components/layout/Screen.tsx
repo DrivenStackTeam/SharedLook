@@ -6,16 +6,20 @@ import { cn } from "@/lib/utils";
 // becomes a centred card on a muted background. Structure: an optional top
 // bar (step header / back row), a scrolling body, and a footer pinned to the
 // bottom for the primary actions — matching the Figma frames.
+// width "wide" keeps the phone layout on mobile but lets the card grow on
+// desktop — for the project pages, which hold lists and tables.
 export default function Screen({
   top,
   children,
   footer,
   ink = false,
+  width = "phone",
 }: {
   top?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
   ink?: boolean;
+  width?: "phone" | "wide";
 }) {
   return (
     <main
@@ -26,7 +30,8 @@ export default function Screen({
     >
       <div
         className={cn(
-          "flex min-h-dvh w-full flex-col sm:min-h-[720px] sm:w-[420px] sm:rounded-3xl sm:border sm:shadow-sheet",
+          "flex min-h-dvh w-full flex-col sm:min-h-[720px] sm:rounded-3xl sm:border sm:shadow-sheet",
+          width === "wide" ? "sm:w-full sm:max-w-2xl" : "sm:w-[420px]",
           ink ? "bg-ink sm:border-ink-raised" : "bg-app sm:border-line",
         )}
       >

@@ -9,6 +9,11 @@ import ResetRequest from "@/pages/ResetRequest";
 import SignUp from "@/pages/SignUp";
 import Verify from "@/pages/Verify";
 import Workspace from "@/pages/Workspace";
+import EquipmentRecord from "@/pages/projects/EquipmentRecord";
+import ImportCsv from "@/pages/projects/ImportCsv";
+import NewProject from "@/pages/projects/NewProject";
+import ProjectPage from "@/pages/projects/ProjectPage";
+import StageEditor from "@/pages/projects/StageEditor";
 import Activate from "@/pages/onboarding/Activate";
 import ActivateCode from "@/pages/onboarding/ActivateCode";
 import Activities from "@/pages/onboarding/Activities";
@@ -129,6 +134,54 @@ export default function App() {
           element={
             <Guard area="workspace">
               <Workspace />
+            </Guard>
+          }
+        />
+        <Route
+          path="/w/:workspaceId/projects/new"
+          element={
+            <Guard area="workspace">
+              <NewProject />
+            </Guard>
+          }
+        />
+        <Route
+          path="/w/:workspaceId/p/:projectId"
+          element={
+            <Guard area="workspace">
+              <ProjectPage />
+            </Guard>
+          }
+        />
+        <Route
+          path="/w/:workspaceId/p/:projectId/equipment/import"
+          element={
+            <Guard area="workspace">
+              <ImportCsv />
+            </Guard>
+          }
+        />
+        <Route
+          path="/w/:workspaceId/p/:projectId/equipment/new"
+          element={
+            <Guard area="workspace">
+              <EquipmentRecord />
+            </Guard>
+          }
+        />
+        <Route
+          path="/w/:workspaceId/p/:projectId/equipment/:equipmentId"
+          element={
+            <Guard area="workspace">
+              <EquipmentRecord />
+            </Guard>
+          }
+        />
+        <Route
+          path="/w/:workspaceId/p/:projectId/stages/:stageId"
+          element={
+            <Guard area="workspace">
+              <StageEditor />
             </Guard>
           }
         />

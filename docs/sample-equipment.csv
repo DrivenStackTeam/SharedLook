@@ -1,0 +1,6 @@
+tag,manufacturer,model,description,serial_number,quantity,po_number,warranty_summary,service_contact_name,service_contact_phone,unit_cost,sell_price
+WIC-1,Polar Line,PL-8x10,"Walk-in cooler panels, 8x10, quick-ship",PL8X10-44821,1,48213,"1 year parts and labor, 5 years compressor",Summit Service,(555) 201-7788,8450.00,11900.00
+WIC-CU-1,Polar Line,CU-2HP,Condensing unit 2 HP remote,CU2-99120,1,48213,"1 year parts and labor, 5 years compressor",Summit Service,(555) 201-7788,2310.00,3150.00
+WIC-EV-1,Polar Line,EV-LP40,Low-profile evaporator coil,EVLP-55341,1,48213,1 year parts and labor,Summit Service,(555) 201-7788,980.00,1395.00
+DM-1,WashPro,WD-66,Door-type dish machine,WD66-20417,1,48214,2 years parts and labor,Summit Service,(555) 201-7788,7550.00,9550.00
+IM-2,CrystalIce,CI-320,"Ice machine, 320 lb/day",CI320-88213,1,48214,3 years parts; 5 years evaporator,Summit Service,(555) 201-7788,3120.00,4280.00

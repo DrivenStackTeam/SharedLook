@@ -12,10 +12,9 @@ export type HealthResponse = z.infer<typeof healthResponseSchema>;
 // ---------------------------------------------------------------------------
 // New job form
 
-// Accepts the common US ways of writing a phone number: 555-123-4567,
-// (555) 123-4567, 555.123.4567, 5551234567, +1 555 123 4567.
-const US_PHONE =
-  /^(?:\+1[ .-]?)?(?:\(\d{3}\)[ .-]?|\d{3}[ .-]?)\d{3}[ .-]?\d{4}$/;
+import { US_PHONE } from "./phone";
+
+export { US_PHONE, normalizeUsPhone } from "./phone";
 
 // Today as YYYY-MM-DD in the user's own timezone. Never toISOString() here:
 // that is UTC, which is already tomorrow during a US evening.
@@ -24,15 +23,6 @@ export function todayIsoDate(): string {
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
   return `${String(now.getFullYear())}-${month}-${day}`;
-}
-
-// A phone number that passed US_PHONE, rewritten as E.164 (+15551234567).
-// Phone numbers are stored in this form only.
-export function normalizeUsPhone(value: string): string {
-  const digits = value.replace(/\D/g, "");
-  const local =
-    digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
-  return `+1${local}`;
 }
 
 export const jobTaskSchema = z
@@ -165,6 +155,16 @@ export {
 export { CONTAINS_MONEY } from "./money";
 
 export { normalizeActivationCode } from "./activation";
+
+export { parseCsv, parseCsvTable, type CsvTable } from "./csv";
+
+export {
+  EQUIPMENT_CSV_HEADERS,
+  EQUIPMENT_IMPORT_MAX_ROWS,
+  equipmentCsvRowSchema,
+  importEquipmentRowsSchema,
+  type EquipmentImportRow,
+} from "./equipment";
 
 export {
   US_STATES,

@@ -612,6 +612,742 @@ async function main() {
     await redeem(ws5, fresh.hash, user5.id) === "ok",
     "the failed attempts didn't consume the code: the administrator still redeems it",
   );
+
+  // ---------------------------------------------------------------------------
+  // Projects, equipment, stages and the timeline (ws1 is active again here).
+  // ---------------------------------------------------------------------------
+
+  console.log("\nCheck 11 — projects: who sees and writes what");
+  const manager1 = await makeUser("manager1"); // manager in ws1
+  const manager2 = await makeUser("manager2"); // manager in ws1, never assigned
+  const contrib1 = await makeUser("contrib1"); // contributor in ws1
+  const viewer1 = await makeUser("viewer1"); // viewer in ws1
+
+  for (const [u, name] of [
+    [manager1, "Mia Manager"],
+    [manager2, "Max Manager"],
+    [contrib1, "Carl Contributor"],
+    [viewer1, "Vera Viewer"],
+  ] as const) {
+    const p = await admin.from("profiles").insert({ user_id: u.id, full_name: name });
+    if (p.error) throw new Error(`Could not seed profile for ${name}: ${p.error.message}`);
+  }
+  for (const [u, role] of [
+    [manager1, "manager"],
+    [manager2, "manager"],
+    [contrib1, "contributor"],
+    [viewer1, "viewer"],
+  ] as const) {
+    const m = await admin
+      .from("memberships")
+      .insert({ workspace_id: ws1, user_id: u.id, role });
+    if (m.error) throw new Error(`Could not add ${role}: ${m.error.message}`);
+  }
+
+  const p1Res = await admin1.client.rpc("create_project", {
+    p_workspace: ws1,
+    p_name: "RLS P1",
+    p_customer: "Harbor Grill",
+    p_site_state: "IL",
+  });
+  check(
+    !p1Res.error && typeof p1Res.data === "string",
+    "an administrator creates a project through create_project",
+    p1Res.error?.message,
+  );
+  const p1 = p1Res.data as string;
+
+  const p2Res = await manager1.client.rpc("create_project", {
+    p_workspace: ws1,
+    p_name: "RLS P2",
+  });
+  check(
+    !p2Res.error && typeof p2Res.data === "string",
+    "a manager creates a project: insert … returning passes on the new row's own columns",
+    p2Res.error?.message,
+  );
+  const p2 = p2Res.data as string;
+
+  const directInsert = await manager1.client
+    .from("projects")
+    .insert({ workspace_id: ws1, name: "RLS P4 direct" })
+    .select("id")
+    .single();
+  check(
+    !directInsert.error && typeof directInsert.data?.id === "string",
+    "a manager's direct insert … returning also passes",
+    directInsert.error?.message,
+  );
+
+  const badSiteState = await admin1.client.rpc("create_project", {
+    p_workspace: ws1,
+    p_name: "Bad state",
+    p_site_state: "ZZ",
+  });
+  check(badSiteState.error !== null, "a made-up site state is refused");
+
+  const adminSees = await admin1.client.from("projects").select("id").eq("workspace_id", ws1);
+  check(
+    !adminSees.error && adminSees.data?.length === 3,
+    "the administrator sees every project in the workspace",
+    adminSees.error?.message ?? `got ${String(adminSees.data?.length)}`,
+  );
+
+  const mgrSees = await manager1.client.from("projects").select("id").eq("workspace_id", ws1);
+  check(
+    !mgrSees.error && mgrSees.data?.length === 2,
+    "a manager sees only projects they created",
+    `got ${String(mgrSees.data?.length)}`,
+  );
+
+  const assignMgr = await admin1.client
+    .from("project_assignments")
+    .insert({ project_id: p1, user_id: manager1.id, workspace_id: ws1, assigned_by: admin1.id });
+  check(assignMgr.error === null, "a project administrator assigns a manager", assignMgr.error?.message);
+
+  const mgrSeesAssigned = await manager1.client
+    .from("projects")
+    .select("id")
+    .eq("workspace_id", ws1);
+  check(
+    mgrSeesAssigned.data?.length === 3,
+    "after assignment the manager sees that project too",
+  );
+
+  const assignOutsider = await admin1.client
+    .from("project_assignments")
+    .insert({ project_id: p1, user_id: user2.id, workspace_id: ws1, assigned_by: admin1.id });
+  check(assignOutsider.error !== null, "assigning someone who isn't a workspace member is refused");
+
+  const assignByManager = await manager1.client
+    .from("project_assignments")
+    .insert([
+      { project_id: p2, user_id: contrib1.id, workspace_id: ws1, assigned_by: manager1.id },
+      { project_id: p2, user_id: viewer1.id, workspace_id: ws1, assigned_by: manager1.id },
+    ]);
+  check(
+    assignByManager.error === null,
+    "a manager assigns a contributor and a viewer to their project",
+    assignByManager.error?.message,
+  );
+
+  const contribSees = await contrib1.client.from("projects").select("id");
+  check(
+    !contribSees.error && contribSees.data?.length === 1 && contribSees.data[0].id === p2,
+    "a contributor sees only the project they're assigned to",
+  );
+
+  const contribCreate = await contrib1.client.rpc("create_project", {
+    p_workspace: ws1,
+    p_name: "Contrib project",
+  });
+  check(contribCreate.error !== null, "a contributor can't create a project");
+
+  const contribRename = await contrib1.client
+    .from("projects")
+    .update({ name: "Hijacked" })
+    .eq("id", p2)
+    .select("id");
+  check(
+    !contribRename.error && contribRename.data?.length === 0,
+    "a contributor's project update touches no rows",
+  );
+
+  const contribEquipment = await contrib1.client
+    .from("equipment")
+    .insert({ project_id: p2, workspace_id: ws1, tag: "X-1" });
+  check(contribEquipment.error !== null, "a contributor can't add equipment");
+
+  const viewerParticipant = await viewer1.client
+    .from("participants")
+    .insert({
+      project_id: p2,
+      workspace_id: ws1,
+      type: "gc",
+      full_name: "Nope",
+      email: "nope@example.com",
+      preferred_channel: "email",
+    });
+  check(viewerParticipant.error !== null, "a viewer can't add a participant");
+
+  const crossProjects = await user2.client.from("projects").select("id").eq("workspace_id", ws1);
+  check(
+    !crossProjects.error && crossProjects.data?.length === 0,
+    "another workspace's administrator sees none of ws1's projects",
+  );
+
+  const strangerProjects = await user3.client.from("projects").select("id");
+  check(
+    !strangerProjects.error && strangerProjects.data?.length === 0,
+    "a user with no memberships sees no projects",
+  );
+
+  console.log("\nCheck 12 — templates and the stage chain");
+  const tpls = await manager1.client
+    .from("checklist_templates")
+    .select("id, name, stage_kind")
+    .is("workspace_id", null);
+  check(
+    !tpls.error && tpls.data?.length === 4,
+    "an active member reads the four global templates",
+    tpls.error?.message ?? `got ${String(tpls.data?.length)}`,
+  );
+  const tplSite = tpls.data?.find((t) => t.stage_kind === "site_readiness")?.id as string;
+  const tplInstall = tpls.data?.find((t) => t.stage_kind === "install")?.id as string;
+
+  const strangerTpls = await user3.client.from("checklist_templates").select("id");
+  check(
+    !strangerTpls.error && strangerTpls.data?.length === 0,
+    "a user with no memberships sees no templates",
+  );
+
+  const tplHack = await manager1.client
+    .from("checklist_templates")
+    .update({ name: "Hacked" })
+    .eq("id", tplSite)
+    .select("id");
+  check(
+    !tplHack.error && tplHack.data?.length === 0,
+    "editing a global template touches no rows",
+  );
+
+  const tplGlobalInsert = await manager1.client
+    .from("checklist_templates")
+    .insert({ name: "Fake global", stage_kind: "custom" });
+  check(tplGlobalInsert.error !== null, "creating a global template from the browser is refused");
+
+  const tplOwn = await manager1.client
+    .from("checklist_templates")
+    .insert({ workspace_id: ws1, name: "Our own", stage_kind: "custom" })
+    .select("id")
+    .single();
+  check(
+    tplOwn.error === null,
+    "a manager saves a workspace template",
+    tplOwn.error?.message,
+  );
+
+  const stage1Res = await manager1.client.rpc("add_stage", {
+    p_project: p2,
+    p_template: tplSite,
+  });
+  check(
+    !stage1Res.error && typeof stage1Res.data === "string",
+    "add_stage copies a template into a locked stage",
+    stage1Res.error?.message,
+  );
+  const stage1 = stage1Res.data as string;
+
+  const stage2Res = await manager1.client.rpc("add_stage", {
+    p_project: p2,
+    p_template: tplInstall,
+  });
+  const stage2 = stage2Res.data as string;
+
+  const itemCount = await manager1.client
+    .from("checklist_items")
+    .select("id", { count: "exact", head: true })
+    .eq("project_id", p2);
+  check(
+    itemCount.count === 20,
+    "the template items were copied (10 + 10)",
+    `got ${String(itemCount.count)}`,
+  );
+
+  const contribStage = await contrib1.client.rpc("add_stage", {
+    p_project: p2,
+    p_template: tplSite,
+  });
+  check(contribStage.error !== null, "a contributor can't add a stage");
+
+  const rename1 = await manager1.client.rpc("rename_stage", {
+    p_stage: stage1,
+    p_name: "Site ready",
+  });
+  check(rename1.error === null, "rename_stage works on a locked stage", rename1.error?.message);
+
+  const move2 = await manager1.client.rpc("move_stage", { p_stage: stage2, p_position: 1 });
+  check(move2.error === null, "move_stage reorders the chain", move2.error?.message);
+
+  const order = await manager1.client
+    .from("stages")
+    .select("id, position")
+    .eq("project_id", p2)
+    .order("position");
+  check(
+    order.data?.[0]?.id === stage2 && order.data?.[1]?.id === stage1,
+    "the positions really swapped",
+  );
+
+  const checklist1Res = await manager1.client
+    .from("checklists")
+    .select("id, title")
+    .eq("stage_id", stage1)
+    .single();
+  const checklist1 = checklist1Res.data?.id as string;
+  const checklist2Res = await manager1.client
+    .from("checklists")
+    .select("id")
+    .eq("stage_id", stage2)
+    .single();
+  const checklist2 = checklist2Res.data?.id as string;
+
+  const newItem = await manager1.client.rpc("add_checklist_item", {
+    p_checklist: checklist1,
+    p_text: "Extra check",
+  });
+  check(
+    !newItem.error && typeof newItem.data === "string",
+    "add_checklist_item works on a locked stage",
+    newItem.error?.message,
+  );
+  const editItem = await manager1.client.rpc("update_checklist_item", {
+    p_item: newItem.data as string,
+    p_text: "Extra check, edited",
+    p_requires_photo: true,
+  });
+  check(editItem.error === null, "update_checklist_item works", editItem.error?.message);
+  const dropItem = await manager1.client.rpc("remove_checklist_item", {
+    p_item: newItem.data as string,
+  });
+  check(dropItem.error === null, "remove_checklist_item works", dropItem.error?.message);
+
+  console.log("\nCheck 13 — equipment_internal is administrators and project managers only");
+  const e1Res = await admin1.client
+    .from("equipment")
+    .insert({ project_id: p1, workspace_id: ws1, tag: "WIC-1", manufacturer: "Polar Line", model: "PL-200" })
+    .select("id")
+    .single();
+  check(e1Res.error === null, "an administrator adds equipment", e1Res.error?.message);
+  const e1 = e1Res.data?.id as string;
+
+  const e1Internal = await admin1.client
+    .from("equipment_internal")
+    .insert({ equipment_id: e1, workspace_id: ws1, unit_cost_cents: 129900, sell_price_cents: 189900 });
+  check(e1Internal.error === null, "the administrator writes its internal figures", e1Internal.error?.message);
+
+  const unassignedMgrEq = await manager2.client.from("equipment").select("id").eq("id", e1);
+  check(
+    !unassignedMgrEq.error && unassignedMgrEq.data?.length === 0,
+    "an unassigned manager can't even see the project's equipment",
+  );
+  const unassignedMgrInternal = await manager2.client
+    .from("equipment_internal")
+    .select("equipment_id")
+    .eq("equipment_id", e1);
+  check(
+    !unassignedMgrInternal.error && unassignedMgrInternal.data?.length === 0,
+    "an unassigned manager reads no internal figures",
+  );
+
+  const assignedMgrInternal = await manager1.client
+    .from("equipment_internal")
+    .select("unit_cost_cents")
+    .eq("equipment_id", e1)
+    .single();
+  check(
+    !assignedMgrInternal.error && assignedMgrInternal.data?.unit_cost_cents === 129900,
+    "the assigned manager reads internal figures",
+    assignedMgrInternal.error?.message,
+  );
+  const assignedMgrUpdates = await manager1.client
+    .from("equipment_internal")
+    .update({ sell_price_cents: 199900 })
+    .eq("equipment_id", e1)
+    .select("sell_price_cents")
+    .single();
+  check(
+    !assignedMgrUpdates.error && assignedMgrUpdates.data?.sell_price_cents === 199900,
+    "the assigned manager updates internal figures",
+    assignedMgrUpdates.error?.message,
+  );
+
+  const e2Res = await manager1.client
+    .from("equipment")
+    .insert({ project_id: p2, workspace_id: ws1, tag: "MX-9", manufacturer: "FrostWorks", model: "FW-450" })
+    .select("id")
+    .single();
+  const e2 = e2Res.data?.id as string;
+  const e2Internal = await manager1.client
+    .from("equipment_internal")
+    .insert({ equipment_id: e2, workspace_id: ws1, unit_cost_cents: 455000 });
+  check(e2Internal.error === null, "a manager writes internal figures on their project", e2Internal.error?.message);
+
+  const contribReadsEq = await contrib1.client.from("equipment").select("id").eq("id", e2);
+  check(
+    contribReadsEq.data?.length === 1,
+    "an assigned contributor reads the equipment row",
+  );
+  const contribInternal = await contrib1.client
+    .from("equipment_internal")
+    .select("equipment_id")
+    .eq("equipment_id", e2);
+  check(
+    !contribInternal.error && contribInternal.data?.length === 0,
+    "an assigned contributor reads no internal figures",
+  );
+  const viewerInternal = await viewer1.client
+    .from("equipment_internal")
+    .select("equipment_id")
+    .eq("equipment_id", e2);
+  check(
+    !viewerInternal.error && viewerInternal.data?.length === 0,
+    "an assigned viewer reads no internal figures",
+  );
+  const contribInternalWrite = await contrib1.client
+    .from("equipment_internal")
+    .insert({ equipment_id: e2, workspace_id: ws1, unit_cost_cents: 1 });
+  check(contribInternalWrite.error !== null, "an assigned contributor can't write internal figures");
+
+  console.log("\nCheck 14 — cross-project pairs are unrepresentable (composite FKs)");
+  const mariaRes = await manager1.client
+    .from("participants")
+    .insert({
+      project_id: p2,
+      workspace_id: ws1,
+      type: "gc",
+      full_name: "Maria Lopez",
+      company_name: "Northline Builders",
+      email: "maria@example.com",
+      preferred_channel: "email",
+    })
+    .select("id")
+    .single();
+  check(mariaRes.error === null, "a manager adds a participant", mariaRes.error?.message);
+  const maria = mariaRes.data?.id as string;
+
+  const p1StageRes = await admin1.client.rpc("add_stage", { p_project: p1, p_template: tplSite });
+  const p1Stage = p1StageRes.data as string;
+  const p1ChecklistRes = await admin1.client
+    .from("checklists")
+    .select("id")
+    .eq("stage_id", p1Stage)
+    .single();
+  const p1Checklist = p1ChecklistRes.data?.id as string;
+
+  const assignCross = await admin1.client.rpc("set_checklist_participant", {
+    p_checklist: p1Checklist,
+    p_participant: maria,
+  });
+  check(assignCross.error !== null, "set_checklist_participant refuses a participant from another project");
+
+  const assignCrossDirect = await admin1.client
+    .from("checklists")
+    .update({ participant_id: maria })
+    .eq("id", p1Checklist);
+  check(
+    assignCrossDirect.error !== null,
+    "the direct update is refused too: same workspace, another project",
+  );
+
+  // Another workspace entirely.
+  const p3Res = await user2.client
+    .from("projects")
+    .insert({ workspace_id: ws2, name: "RLS P3 other ws" })
+    .select("id")
+    .single();
+  const p3 = p3Res.data?.id as string;
+  const e3Res = await user2.client
+    .from("equipment")
+    .insert({ project_id: p3, workspace_id: ws2, tag: "OW-1" })
+    .select("id")
+    .single();
+  const e3 = e3Res.data?.id as string;
+
+  const tickCrossWs = await admin1.client
+    .from("checklist_equipment")
+    .insert({ checklist_id: p1Checklist, equipment_id: e3, project_id: p1, workspace_id: ws1 });
+  check(tickCrossWs.error !== null, "ticking another workspace's equipment is refused");
+
+  const tickCrossProject = await admin1.client
+    .from("checklist_equipment")
+    .insert({ checklist_id: p1Checklist, equipment_id: e2, project_id: p1, workspace_id: ws1 });
+  check(tickCrossProject.error !== null, "ticking another project's equipment is refused");
+
+  const p1ItemRes = await admin1.client
+    .from("checklist_items")
+    .select("id")
+    .eq("checklist_id", p1Checklist)
+    .limit(1)
+    .single();
+  const itemCross = await admin1.client
+    .from("checklist_items")
+    .update({ equipment_id: e2 })
+    .eq("id", p1ItemRes.data?.id as string);
+  check(itemCross.error !== null, "pointing a checklist item at another project's equipment is refused");
+
+  const tickOwn = await admin1.client.rpc("set_checklist_equipment", {
+    p_checklist: p1Checklist,
+    p_equipment: [e1],
+  });
+  check(tickOwn.error === null, "set_checklist_equipment works with the project's own equipment", tickOwn.error?.message);
+
+  const assignOwn = await manager1.client.rpc("set_checklist_participant", {
+    p_checklist: checklist1,
+    p_participant: maria,
+  });
+  check(assignOwn.error === null, "set_checklist_participant works within the project", assignOwn.error?.message);
+
+  console.log("\nCheck 15 — stage structure can't change once a stage isn't locked");
+  const open2 = await admin.from("stages").update({ status: "open" }).eq("id", stage2);
+  check(open2.error === null, "(setup) the service role opens a stage", open2.error?.message);
+
+  const renameOpen = await manager1.client.rpc("rename_stage", {
+    p_stage: stage2,
+    p_name: "Nope",
+  });
+  check(renameOpen.error !== null, "rename_stage refuses an open stage");
+
+  const moveWhileOpen = await manager1.client.rpc("move_stage", { p_stage: stage1, p_position: 1 });
+  check(moveWhileOpen.error !== null, "move_stage refuses while any stage is released");
+
+  const removeOpen = await manager1.client.rpc("remove_stage", { p_stage: stage2 });
+  check(removeOpen.error !== null, "remove_stage refuses an open stage");
+
+  const addItemOpen = await manager1.client.rpc("add_checklist_item", {
+    p_checklist: checklist2,
+    p_text: "Nope",
+  });
+  check(addItemOpen.error !== null, "add_checklist_item refuses an open stage");
+
+  const directRenameOpen = await manager1.client
+    .from("stages")
+    .update({ name: "Nope" })
+    .eq("id", stage2)
+    .select("id");
+  check(
+    !directRenameOpen.error && directRenameOpen.data?.length === 0,
+    "a direct rename of an open stage touches no rows",
+  );
+
+  const directItemOpen = await manager1.client.from("checklist_items").insert({
+    checklist_id: checklist2,
+    project_id: p2,
+    workspace_id: ws1,
+    position: 99,
+    text: "Nope",
+  });
+  check(directItemOpen.error !== null, "a direct item insert on an open stage is refused");
+
+  const renameLocked = await manager1.client.rpc("rename_stage", {
+    p_stage: stage1,
+    p_name: "Site ready again",
+  });
+  check(renameLocked.error === null, "a still-locked stage still edits", renameLocked.error?.message);
+
+  const statusFromBrowser = await admin1.client
+    .from("stages")
+    .update({ status: "locked" })
+    .eq("id", stage2);
+  check(statusFromBrowser.error !== null, "stages.status can't be set from the browser (column grant)");
+
+  const timelineForged = await admin1.client.from("timeline_events").insert({
+    workspace_id: ws1,
+    project_id: p1,
+    type: "forged",
+    summary: "Forged event",
+  });
+  check(timelineForged.error !== null, "a direct timeline insert is refused (guard trigger)");
+
+  const relock = await admin.from("stages").update({ status: "locked" }).eq("id", stage2);
+  if (relock.error) throw new Error(`Could not re-lock stage: ${relock.error.message}`);
+
+  console.log("\nCheck 16 — remove_stage runs under the caller's own grants");
+  const removed = await manager1.client.rpc("remove_stage", { p_stage: stage2 });
+  check(removed.error === null, "a manager removes a locked stage", removed.error?.message);
+
+  const goneChecklists = await admin.from("checklists").select("id").eq("stage_id", stage2);
+  const goneItems = await admin.from("checklist_items").select("id").eq("checklist_id", checklist2);
+  check(
+    goneChecklists.data?.length === 0 && goneItems.data?.length === 0,
+    "its checklist and items are gone",
+  );
+  const renumbered = await manager1.client
+    .from("stages")
+    .select("id, position")
+    .eq("project_id", p2);
+  check(
+    renumbered.data?.length === 1 && renumbered.data[0].position === 1,
+    "the remaining stage was renumbered to position 1",
+  );
+
+  console.log("\nCheck 17 — the timeline tells the whole story, names only");
+  const importRes = await manager1.client.rpc("import_equipment", {
+    p_project: p2,
+    p_rows: [
+      { tag: "DM-1", manufacturer: "WashPro", model: "WD-66", quantity: 1, unit_cost_cents: 755000, sell_price_cents: 955000 },
+      { tag: "IM-2", manufacturer: "CrystalIce", model: "CI-320" },
+    ],
+  });
+  const importData = importRes.data as { batch_id?: string; count?: number } | null;
+  check(
+    !importRes.error && importData?.count === 2 && typeof importData.batch_id === "string",
+    "import_equipment imports 2 rows under one batch id",
+    importRes.error?.message,
+  );
+
+  const batchRows = await manager1.client
+    .from("equipment")
+    .select("import_batch_id")
+    .eq("project_id", p2)
+    .eq("source", "csv");
+  check(
+    batchRows.data?.length === 2 &&
+      batchRows.data.every((r) => r.import_batch_id === importData?.batch_id),
+    "both rows carry that batch id",
+  );
+
+  const contribImport = await contrib1.client.rpc("import_equipment", {
+    p_project: p2,
+    p_rows: [{ tag: "X-9", model: "M" }],
+  });
+  check(contribImport.error !== null, "a contributor can't import equipment");
+
+  const tooMany = await manager1.client.rpc("import_equipment", {
+    p_project: p2,
+    p_rows: Array.from({ length: 501 }, (_, i) => ({ tag: `T-${String(i)}` })),
+  });
+  check(tooMany.error !== null, "an import over 500 rows is refused");
+
+  const mariaDelete = await manager1.client.from("participants").delete().eq("id", maria);
+  check(mariaDelete.error !== null, "a participant delete from the browser is refused (soft remove only)");
+
+  const mariaRemove = await manager1.client
+    .from("participants")
+    .update({ removed_at: new Date().toISOString() })
+    .eq("id", maria)
+    .select("id");
+  check(
+    !mariaRemove.error && mariaRemove.data?.length === 1,
+    "a manager soft-removes a participant",
+    mariaRemove.error?.message,
+  );
+
+  const unassigned = await manager1.client
+    .from("checklists")
+    .select("participant_id")
+    .eq("id", checklist1)
+    .single();
+  check(
+    unassigned.data?.participant_id === null,
+    "the removal cleared the checklist assignment",
+  );
+
+  const dropE2 = await manager1.client.from("equipment").delete().eq("id", e2);
+  check(dropE2.error === null, "a manager removes an equipment item", dropE2.error?.message);
+
+  const timeline = await manager1.client
+    .from("timeline_events")
+    .select("type, summary, actor_name")
+    .eq("project_id", p2)
+    .order("created_at");
+  check(!timeline.error && (timeline.data?.length ?? 0) > 0, "the manager reads the timeline", timeline.error?.message);
+  const events = timeline.data ?? [];
+  const byType = (t: string) => events.filter((e) => e.type === t);
+
+  check(
+    byType("project_created").length === 1 &&
+      byType("project_created")[0].summary === "Mia Manager created the project",
+    "project_created carries the creator's name",
+    byType("project_created")[0]?.summary,
+  );
+  check(byType("stage_added").length === 2, "both add_stage calls logged");
+  check(byType("stage_renamed").length === 2, "both renames logged");
+  check(byType("stage_moved").length === 1, "the reorder logged");
+  check(byType("stage_removed").length === 1, "the removal logged");
+  check(
+    byType("checklist_item_added").length === 1 &&
+      byType("checklist_item_edited").length === 1 &&
+      byType("checklist_item_removed").length === 1,
+    "item edits logged without the item text",
+  );
+  check(
+    byType("checklist_assigned")[0]?.summary.includes("Maria Lopez") === true,
+    "the assignment names the participant",
+  );
+  check(
+    byType("participant_added").length === 1 &&
+      byType("participant_added")[0].summary ===
+        "Mia Manager added Maria Lopez (Northline Builders) as the GC",
+    "participant_added is a fixed names-only template",
+    byType("participant_added")[0]?.summary,
+  );
+  check(
+    byType("participant_removed").length === 1 &&
+      byType("participant_removed")[0].summary === "Mia Manager removed Maria Lopez (Northline Builders)",
+    "participant_removed logged",
+    byType("participant_removed")[0]?.summary,
+  );
+  check(
+    byType("equipment_added").length === 1 &&
+      byType("equipment_added")[0].summary === "Mia Manager added MX-9",
+    "a manual equipment add names the item",
+    byType("equipment_added")[0]?.summary,
+  );
+  check(
+    byType("equipment_imported").length === 1 &&
+      byType("equipment_imported")[0].summary ===
+        "Mia Manager imported 2 equipment items from a CSV file",
+    "the CSV import logged exactly one counted row",
+    byType("equipment_imported")[0]?.summary,
+  );
+  check(
+    byType("equipment_removed").length === 1 &&
+      byType("equipment_removed")[0].summary === "Mia Manager removed MX-9",
+    "the equipment removal logged",
+    byType("equipment_removed")[0]?.summary,
+  );
+  check(
+    byType("staff_assigned").length === 2 &&
+      byType("staff_assigned").every((e) => !e.summary.includes("Mia Manager added Mia Manager")),
+    "both staff assignments logged; the creator's self-assignment isn't",
+  );
+  const priceLeak = events.some((e) =>
+    ["4550", "7550", "9550", "1299", "1999", "$"].some((needle) => e.summary.includes(needle)),
+  );
+  check(!priceLeak, "no timeline summary contains a price");
+
+  const outsiderTimeline = await user2.client
+    .from("timeline_events")
+    .select("id")
+    .eq("project_id", p2);
+  check(
+    !outsiderTimeline.error && outsiderTimeline.data?.length === 0,
+    "another workspace reads none of the timeline",
+  );
+
+  console.log("\nCheck 18 — suspension hides projects everywhere");
+  const suspendWs1 = await admin.rpc("platform_set_workspace_status", {
+    p_workspace: ws1,
+    p_status: "suspended",
+    p_reason: "rls test",
+  });
+  if (suspendWs1.error) throw new Error(`Could not suspend ws1: ${suspendWs1.error.message}`);
+
+  const suspendedProjects = await admin1.client.from("projects").select("id").eq("workspace_id", ws1);
+  const suspendedStages = await manager1.client.from("stages").select("id").eq("project_id", p2);
+  const suspendedEquipment = await admin1.client.from("equipment").select("id").eq("project_id", p1);
+  const suspendedTimeline = await manager1.client.from("timeline_events").select("id").eq("project_id", p2);
+  check(
+    suspendedProjects.data?.length === 0 &&
+      suspendedStages.data?.length === 0 &&
+      suspendedEquipment.data?.length === 0 &&
+      suspendedTimeline.data?.length === 0,
+    "a suspended workspace's projects, stages, equipment and timeline disappear",
+  );
+  const suspendedCreate = await admin1.client.rpc("create_project", {
+    p_workspace: ws1,
+    p_name: "While suspended",
+  });
+  check(suspendedCreate.error !== null, "creating a project in a suspended workspace is refused");
+
+  const reactivateWs1 = await admin.rpc("platform_set_workspace_status", {
+    p_workspace: ws1,
+    p_status: "active",
+  });
+  if (reactivateWs1.error) throw new Error(`Could not reactivate ws1: ${reactivateWs1.error.message}`);
+  const backAgain = await admin1.client.from("projects").select("id").eq("workspace_id", ws1);
+  check(backAgain.data?.length === 3, "reactivating brings the projects back");
 }
 
 async function cleanup() {

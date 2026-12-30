@@ -20,6 +20,7 @@
     "test:rls": "npm run test:rls -w @sharedlook/api",
     "platform:admin": "npm run platform:admin -w @sharedlook/api --",
     "platform:code": "npm run platform:code -w @sharedlook/api --",
+    "demo:seed": "npm run demo:seed -w @sharedlook/api --",
     "db:types": "npx supabase gen types typescript --remote --schema public > shared/src/database.types.ts"
   },
   "devDependencies": {
